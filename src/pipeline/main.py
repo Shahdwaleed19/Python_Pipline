@@ -1,7 +1,13 @@
+from datetime import datetime, timezone
 from pathlib import Path
+
 from pipeline.extract import USGSClient
+from pipeline.logger import setup_logging
+from pipeline.transform import SilverTransformer
 
 if __name__ == "__main__":
+    setup_logging()
+
     client = USGSClient()
 
     start = "2026-12-01"
@@ -20,3 +26,12 @@ if __name__ == "__main__":
     )
 
     print(f"Data saved to: {file_path}")
+
+    transformer = SilverTransformer(
+        input_dir=output_dir,
+        output_dir=Path("data") / "silver",
+        state_file=Path("data") / "Processed_data.json",
+        ingested_at=datetime.now(timezone.utc)
+    )
+
+    transformer.run()
