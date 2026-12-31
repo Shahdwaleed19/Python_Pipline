@@ -174,13 +174,64 @@ def reviewed_share(db_path: Path = DB_PATH) -> float:
     return float(df["share"][0])
 
 
-def globe_payload(db_path: Path = DB_PATH) -> str:
-    """Everything the globe view needs, as JSON that is safe to embed in a <script> tag."""
+def events(min_magnitude: float = 4.5, db_path: Path = DB_PATH) -> pd.DataFrame:
+    """Individual earthquakes for the globe (M4.5+ by default: comparable worldwide)."""
+    return query(
+        """
+        select
+            earthquake_id                                           as id,
+            strftime(timezone('UTC', event_time), '%Y-%m-%d %H:%M') as t,
+            month(timezone('UTC', event_time))                      as m,
+            round(magnitude, 1)                                     as mag,
+            mag_type                                                as mt,
+            round(latitude, 3)                                      as lat,
+            round(longitude, 3)                                     as lon,
+            round(depth_km, 1)                                      as depth,
+            place,
+            significance                                            as sig,
+            tsunami                                                 as tsu,
+            status
+        from fct_earthquakes
+        where magnitude >= ?
+        order by magnitude
+        """,
+        [min_magnitude],
+        db_path=db_path,
+    )
+
+
+def region_centers(db_path: Path = DB_PATH) -> pd.DataFrame:
+    """One point per region for search. Longitude is a circular mean, so regions that
+    straddle the 180 degree line (Fiji, the Aleutians) do not land on the other side."""
+    return query(
+        """
+        select
+            region,
+            count(*)                                         as event_count,
+            count(*) filter (where magnitude >= 4.5)         as m45_count,
+            round(avg(latitude), 2)                          as lat,
+            round(degrees(atan2(avg(sin(radians(longitude))),
+                                avg(cos(radians(longitude))))), 2) as lon
+        from fct_earthquakes
+        where region is not null
+        group by region
+        order by m45_count desc, event_count desc
+        """,
+        db_path=db_path,
+    )
+
+
+def _records(df: pd.DataFrame) -> list[dict]:
+    """DataFrame -> JSON-ready records (NaN -> None, numpy -> Python types)."""
+    return json.loads(df.to_json(orient="records"))
+
+
+def globe_payload(db_path: Path = DB_PATH) -> dict:
+    """Everything the globe component needs, JSON-serializable. Static for a given gold build."""
     ov = overview(db_path)
     cells = grid_cells(db_path)
-    cells = cells[cells["count_m45"] > 0]
     days = daily(db_path)
-    payload = {
+    return {
         "overview": {
             "event_count": int(ov["event_count"]),
             "m45_count": int(ov["m45_count"]),
@@ -195,20 +246,18 @@ def globe_payload(db_path: Path = DB_PATH) -> str:
             "covered_days": int(ov["covered_days"]),
             "reviewed_share": reviewed_share(db_path),
         },
-        "cells": cells[["center_lat", "center_lon", "cell_lat", "cell_lon", "count_m45",
-                        "event_count", "max_magnitude", "activity_tier"]].to_dict("records"),
-        "largest": largest_earthquakes(10, db_path)[
-            ["time_utc", "magnitude", "place", "depth_km", "latitude", "longitude"]].to_dict("records"),
-        "regions": top_regions(8, db_path).to_dict("records"),
+        "cells": _records(cells[cells["count_m45"] > 0][
+            ["center_lat", "center_lon", "cell_lat", "cell_lon", "count_m45",
+             "event_count", "max_magnitude", "activity_tier"]]),
+        "events": _records(events(4.5, db_path)),
+        "regions": _records(region_centers(db_path)),
         "daily": [
             {"date": f"{d:%Y-%m-%d}", "m45": int(m), "all": int(a)}
             for d, m, a in zip(days["event_date"], days["m45_count"], days["event_count"])
         ],
-        "monthly": monthly(db_path).to_dict("records"),
-        "magnitudes": magnitude_distribution(db_path).astype({"magnitude_class": str}).to_dict("records"),
+        "monthly": _records(monthly(db_path)),
+        "magnitudes": _records(magnitude_distribution(db_path).astype({"magnitude_class": str})),
     }
-    # "</" inside a <script> tag would end it early: escape it
-    return json.dumps(payload, default=float).replace("</", "<\\/")
 
 
 # ---------- risk screening ----------

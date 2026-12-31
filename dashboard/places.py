@@ -1,0 +1,73 @@
+"""Cities the globe search knows by name (name, country, lat, lon).
+
+Regions and notable earthquakes come from the gold data; these are the places
+people usually type: major cities, with the seismically active ones well covered.
+Any other point can be typed as "lat, lon" or clicked on the globe.
+"""
+
+CITIES = [
+    ("Tokyo", "Japan", 35.68, 139.69),
+    ("Osaka", "Japan", 34.69, 135.50),
+    ("Sendai", "Japan", 38.27, 140.87),
+    ("Sapporo", "Japan", 43.06, 141.35),
+    ("Taipei", "Taiwan", 25.03, 121.57),
+    ("Hualien", "Taiwan", 23.98, 121.60),
+    ("Manila", "Philippines", 14.60, 120.98),
+    ("Davao", "Philippines", 7.19, 125.46),
+    ("Jakarta", "Indonesia", -6.21, 106.85),
+    ("Padang", "Indonesia", -0.95, 100.35),
+    ("Makassar", "Indonesia", -5.15, 119.43),
+    ("Port Moresby", "Papua New Guinea", -9.44, 147.18),
+    ("Suva", "Fiji", -18.14, 178.44),
+    ("Nuku'alofa", "Tonga", -21.14, -175.20),
+    ("Wellington", "New Zealand", -41.29, 174.78),
+    ("Christchurch", "New Zealand", -43.53, 172.64),
+    ("Beijing", "China", 39.90, 116.40),
+    ("Chengdu", "China", 30.57, 104.07),
+    ("Kathmandu", "Nepal", 27.72, 85.32),
+    ("Delhi", "India", 28.61, 77.21),
+    ("Kabul", "Afghanistan", 34.56, 69.21),
+    ("Tehran", "Iran", 35.69, 51.39),
+    ("Istanbul", "Turkey", 41.01, 28.98),
+    ("Izmir", "Turkey", 38.42, 27.14),
+    ("Athens", "Greece", 37.98, 23.73),
+    ("Rome", "Italy", 41.90, 12.50),
+    ("Naples", "Italy", 40.85, 14.27),
+    ("Lisbon", "Portugal", 38.72, -9.14),
+    ("Reykjavik", "Iceland", 64.15, -21.94),
+    ("Cairo", "Egypt", 30.04, 31.24),
+    ("Alexandria", "Egypt", 31.20, 29.92),
+    ("Riyadh", "Saudi Arabia", 24.71, 46.68),
+    ("Dubai", "UAE", 25.20, 55.27),
+    ("Nairobi", "Kenya", -1.29, 36.82),
+    ("Addis Ababa", "Ethiopia", 9.03, 38.74),
+    ("Anchorage", "Alaska, USA", 61.22, -149.90),
+    ("Adak", "Alaska, USA", 51.88, -176.66),
+    ("Seattle", "USA", 47.61, -122.33),
+    ("San Francisco", "USA", 37.77, -122.42),
+    ("Los Angeles", "USA", 34.05, -118.24),
+    ("Honolulu", "Hawaii, USA", 21.31, -157.86),
+    ("Hilo", "Hawaii, USA", 19.72, -155.08),
+    ("Oklahoma City", "USA", 35.47, -97.52),
+    ("Vancouver", "Canada", 49.28, -123.12),
+    ("Mexico City", "Mexico", 19.43, -99.13),
+    ("Guatemala City", "Guatemala", 14.63, -90.51),
+    ("San Salvador", "El Salvador", 13.69, -89.22),
+    ("San Jose", "Costa Rica", 9.93, -84.08),
+    ("Panama City", "Panama", 8.98, -79.52),
+    ("Bogota", "Colombia", 4.71, -74.07),
+    ("Quito", "Ecuador", -0.18, -78.47),
+    ("Lima", "Peru", -12.05, -77.04),
+    ("Santiago", "Chile", -33.45, -70.67),
+    ("Valparaiso", "Chile", -33.05, -71.62),
+    ("Concepcion", "Chile", -36.83, -73.05),
+    ("Caracas", "Venezuela", 10.48, -66.90),
+    ("San Juan", "Puerto Rico", 18.47, -66.11),
+    ("Port-au-Prince", "Haiti", 18.59, -72.31),
+    ("London", "UK", 51.51, -0.13),
+    ("New York", "USA", 40.71, -74.01),
+]
+
+
+def city_records() -> list[dict]:
+    return [{"name": n, "country": c, "lat": lat, "lon": lon} for n, c, lat, lon in CITIES]
