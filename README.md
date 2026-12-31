@@ -21,6 +21,21 @@ active it was in 2026.
 - **Explore** hotspots (1°×1° grid cells) or single earthquakes, filtered by
   magnitude and month. Click any dot for its details and its USGS page.
 
+## 2026 at a glance
+
+Data from 1 Jan to 30 Dec 2026, checked against the USGS API directly. USGS
+keeps adding late reports, so its live counts can be a few events higher.
+
+| | |
+|---|---|
+| Earthquakes recorded | 137,290, of which 7,824 were M4.5+ |
+| Largest | **M7.8, a tie**: 25 km SW of Kablalan, Philippines (7 Jun) and 66 km NNW of Ende, Indonesia (14 Aug) |
+| M7 and above | 15 |
+| Deepest | 683.6 km, 206 km ENE of Sola, Vanuatu (2 Apr, M4.0) |
+| Smallest | M−1.9, 77 km W of Salamatof, Alaska (31 May); 5,646 events were below magnitude 0 |
+| Busiest day | 10 May, with 844 earthquakes |
+| Most active region (M4.5+) | Indonesia, with 1,060 |
+
 ## Architecture
 
 ```
