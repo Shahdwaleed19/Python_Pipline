@@ -120,7 +120,10 @@ def on_screen_request() -> None:
 # ---------- page ----------
 
 if not gold.DB_PATH.exists():
-    st.error(f"Gold database not found at {gold.DB_PATH}. Run `dbt build` in earthquake_dbt/ first.")
+    st.error(
+        f"No gold database: neither {gold.LOCAL_DB_PATH} nor the snapshot {gold.SNAPSHOT_DB_PATH}. "
+        "Run `dbt build` in earthquake_dbt/ (and dashboard/snapshot.py for the snapshot)."
+    )
     st.stop()
 
 db_mtime = gold.DB_PATH.stat().st_mtime

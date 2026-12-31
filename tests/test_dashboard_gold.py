@@ -59,3 +59,40 @@ def test_run_screening_rejects_non_numbers(db):
     with pytest.raises(ValueError):
         gold.run_screening("select 1", lat="1; drop table fct_earthquakes", lon=0,
                            radius_km=1, min_mag=0, db_path=db)
+
+
+# ---------- deploy snapshot ----------
+
+needs_snapshot = pytest.mark.skipif(
+    not gold.SNAPSHOT_DB_PATH.exists() or not gold.SNAPSHOT_SQL_PATH.exists(),
+    reason="no deploy snapshot (run dashboard/snapshot.py)",
+)
+
+
+@needs_snapshot
+def test_snapshot_has_the_gold_tables_and_no_views():
+    tables = gold.query(
+        "select table_name, table_type from information_schema.tables order by 1",
+        db_path=gold.SNAPSHOT_DB_PATH,
+    )
+    assert list(tables["table_name"]) == ["agg_daily_summary", "agg_grid_activity", "fct_earthquakes"]
+    assert set(tables["table_type"]) == {"BASE TABLE"}
+
+
+@needs_snapshot
+def test_snapshot_screening_runs_on_its_own_sql():
+    sql = gold.SNAPSHOT_SQL_PATH.read_text(encoding="utf-8")
+    row = gold.run_screening(sql, 35.68, 139.69, 300, 4.5, db_path=gold.SNAPSHOT_DB_PATH)
+    assert row["event_count"] > 0
+    assert row["covered_days"] > 0
+
+
+@needs_snapshot
+@pytest.mark.skipif(not gold.LOCAL_DB_PATH.exists(), reason="no local dbt build to compare with")
+def test_snapshot_matches_the_local_build():
+    count = "select count(*) n, max(ingested_at) latest from fct_earthquakes"
+    local = gold.query(count, db_path=gold.LOCAL_DB_PATH).iloc[0]
+    snap = gold.query(count, db_path=gold.SNAPSHOT_DB_PATH).iloc[0]
+    assert (snap["n"], snap["latest"]) == (local["n"], local["latest"]), (
+        "deploy snapshot is out of date: run dashboard/snapshot.py and commit deploy/"
+    )
