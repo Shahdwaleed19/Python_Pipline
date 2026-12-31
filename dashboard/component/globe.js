@@ -440,7 +440,10 @@ function createApp(host) {
         // Streamlit scrolls an inner container, not always the window.
         let sc = root.parentElement;
         while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
-        (sc || window).scrollBy({ top: top - window.innerHeight * 0.4, behavior: "smooth" });
+        // Scroll to an absolute target, not by an offset: the card is rebuilt
+        // when results arrive, sometimes mid-scroll, and offsets would add up.
+        const cur = sc ? sc.scrollTop : window.scrollY;
+        (sc || window).scrollTo({ top: cur + top - window.innerHeight * 0.4, behavior: "smooth" });
       }
     });
   }
