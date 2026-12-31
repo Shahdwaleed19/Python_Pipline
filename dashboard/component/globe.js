@@ -427,11 +427,29 @@ function createApp(host) {
     });
   }, 320);
 
+  // Show a card that was just opened. Desktop: scroll the right column to its
+  // top. Phones stack the cards under the globe, so scroll the page until the
+  // card's top is in view, keeping the lower part of the globe on screen.
+  const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
+  function revealCard(card) {
+    $("sg-right").scrollTop = 0;
+    if (!isPhone() || !card) return;
+    requestAnimationFrame(() => {
+      const top = card.getBoundingClientRect().top;
+      if (top > window.innerHeight * 0.7 || top < 0) {
+        // Streamlit scrolls an inner container, not always the window.
+        let sc = root.parentElement;
+        while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
+        (sc || window).scrollBy({ top: top - window.innerHeight * 0.4, behavior: "smooth" });
+      }
+    });
+  }
+
   function buildScreenCard() {
     const c = $("sg-screen"), sel = S.selection;
     c.classList.remove("sg-hidden");
     syncCardClass();
-    $("sg-right").scrollTop = 0;
+    revealCard(c);
     c.innerHTML = `
       <div class="sg-card-head">
         <div class="t">
@@ -511,7 +529,7 @@ function createApp(host) {
     const c = $("sg-detail");
     c.classList.remove("sg-hidden");
     syncCardClass();
-    $("sg-right").scrollTop = 0;
+    revealCard(c);
     refreshLayers();
     c.innerHTML = `
       <div class="sg-card-head">
@@ -544,7 +562,7 @@ function createApp(host) {
     const c = $("sg-detail");
     c.classList.remove("sg-hidden");
     syncCardClass();
-    $("sg-right").scrollTop = 0;
+    revealCard(c);
     c.innerHTML = `
       <div class="sg-card-head">
         <div class="t">
@@ -666,6 +684,7 @@ function createApp(host) {
 
   on(searchInput, "input", renderResults);
   on(searchInput, "focus", renderResults);
+  if (isPhone()) searchInput.placeholder = "Search a city, region or earthquake";
   on(searchInput, "keydown", (ev) => {
     if (ev.key === "ArrowDown") { ev.preventDefault(); setActive(active + 1); }
     else if (ev.key === "ArrowUp") { ev.preventDefault(); setActive(active - 1); }
@@ -752,14 +771,18 @@ function createApp(host) {
   });
 
   // ===== size =====
+  // The globe fills its own element: the whole component on desktop, a box
+  // under the top bar on phones (see the max-width: 760px rules in globe.css).
   function fit() {
-    if (S.world) S.world.width(root.clientWidth).height(root.clientHeight);
+    const el = $("sg-globe");
+    if (S.world) S.world.width(el.clientWidth).height(el.clientHeight);
   }
   const ro = new ResizeObserver(debounce(() => {
     fit();
     if (S.data) { renderTrend(); renderMags(); renderTimeline(); }
   }, 120));
   ro.observe(root);
+  ro.observe($("sg-globe"));
 
   // ===== boot =====
   loadScript(GLOBE_SRC).then(initGlobe).catch((err) => {
