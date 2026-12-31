@@ -1,0 +1,64 @@
+# LAB 2 - tests for int_earthquakes_latest
+# This is the first model where earthquake_id MUST be unique.
+version: 2
+
+models:
+  - name: int_earthquakes_latest
+    description: >
+      One row per earthquake_id: the latest version USGS sent us.
+      Dedup rule across silver files: newest updated_at wins; on a tie,
+      the newest ingested_at wins (the most recent fetch).
+    columns:
+      - name: earthquake_id
+        description: >
+          Unique identifier assigned to an earthquake event by USGS.
+          Each earthquake_id represents one event and appears only once
+          in this model.
+        data_tests:
+          - unique
+          - not_null
+
+      - name: event_time
+        description: "when did the earthquake happened"
+
+      - name: updated_at
+        description : 'Last update for the earthqauke'
+
+      - name: magnitude
+        description: 'the magnitude'
+
+      - name: longitude
+        description: "Longitude of the epicenter in degrees (-180 to 180)."
+
+      - name: latitude
+        description: "Latitude of the epicenter in degrees (-90 to 90)."
+
+      - name: depth_km
+        description: "Depth of the hypocenter in km below the surface. Can be null."
+
+      - name: significance
+        description: >
+          USGS significance score (0-1000+), combining magnitude, felt reports
+          and estimated impact. 600 or more counts as significant.
+
+      - name: tsunami
+        description: >
+          True when USGS flagged the event for tsunami information. A flag does
+          NOT mean a tsunami happened.
+
+      - name: status
+        description: "Review status: automatic (computed by algorithm) or reviewed (checked by a seismologist)."
+
+      - name: place
+        description: "Text description of the location, e.g. '10 km SW of Tokyo, Japan'."
+
+      - name: mag_type
+        description: >
+          How the magnitude was measured (ml, md, mb, mww, ...). Different types
+          are not directly comparable.
+
+      - name: ingested_at
+        description: "UTC time the pipeline wrote the silver file. Used by the incremental fact model."
+
+      - name: source_file
+        description: "Name of the bronze file the row came from."
