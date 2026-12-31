@@ -10,13 +10,28 @@ Run from the repo root:
     streamlit run dashboard/app.py
 """
 
+import importlib
 import math
 from pathlib import Path
 
 import streamlit as st
 
 import gold
-from places import city_records
+import places
+
+
+# Streamlit Cloud pulls new commits without restarting Python: this script
+# reruns with the new code, but modules it imported stay as they were. Reload
+# our own modules when their file changes, so a deploy never mixes new
+# component files with old data code.
+@st.cache_resource
+def _fresh(module_name: str, mtime: float):
+    return importlib.reload(importlib.import_module(module_name))
+
+
+gold = _fresh("gold", Path(gold.__file__).stat().st_mtime)
+places = _fresh("places", Path(places.__file__).stat().st_mtime)
+city_records = places.city_records
 
 COMPONENT_DIR = Path(__file__).with_name("component")
 COMPONENT_FILES = ("globe.html", "globe.css", "globe.js")
