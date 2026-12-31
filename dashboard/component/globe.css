@@ -310,3 +310,45 @@
   #sg .sg-topbar { grid-template-columns: auto 1fr; }
   #sg .sg-status { display: none; }
 }
+
+/* ---------- phones: stack everything instead of overlaying the globe ----------
+   The desktop layout floats every panel over a full-height globe. On a narrow
+   screen there is no room for that, so the component becomes a normal page:
+   top bar, globe, map controls, timeline, then the cards and charts, in that
+   order. The columns use display: contents so their sections can be ordered
+   one by one: an opened detail or screening card lands right under the
+   timeline, close to the globe, instead of after every chart. */
+@media (max-width: 760px) {
+  #sg {
+    height: auto; min-height: 0; overflow: visible; display: flex; flex-direction: column; gap: 10px;
+    padding: 10px; border-radius: 14px;
+  }
+  #sg .sg-topbar { position: static; height: auto; grid-template-columns: 1fr; gap: 10px; order: 0; }
+  #sg .sg-search { width: 100%; }
+  #sg .sg-kbd { display: none; }
+  #sg .sg-title { font-size: 14px; }
+  #sg .sg-globe {
+    position: relative; inset: auto; order: 1; height: min(104vw, 62vh); min-height: 300px;
+    margin: 0 -10px; touch-action: none;
+  }
+  #sg .sg-loading { inset: auto; top: 0; left: 0; right: 0; height: min(104vw, 62vh); }
+  #sg .sg-controls {
+    position: static; order: 2; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 8px;
+  }
+  #sg .sg-controls button { width: 40px; height: 40px; }
+  #sg .sg-controls #sg-panels, #sg .sg-sep { display: none; }
+  #sg .sg-bottom, #sg.focus .sg-bottom, #sg.focus.has-card .sg-bottom { position: static; order: 3; }
+  #sg .sg-tl-head { gap: 8px; }
+  #sg .sg-tl-info { margin-left: 0; width: 100%; }
+  #sg .sg-seg button { padding: 7px 10px; }
+  #sg .sg-col, #sg .sg-left, #sg .sg-right { display: contents; }
+  #sg .sg-card { order: 4; }
+  #sg .sg-left > section:first-child { order: 5; }
+  #sg .sg-left > .sg-grow { order: 6; overflow: visible; }
+  #sg .sg-rank { max-height: 340px; }
+  #sg #sg-trend-panel { order: 7; }
+  #sg #sg-mag-panel { order: 8; }
+  #sg .sg-attrib { position: static; order: 9; text-align: right; }
+  #sg .sg-panel { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--panel-solid); }
+  #sg .sg-error { top: 30%; width: calc(100% - 32px); }
+}
