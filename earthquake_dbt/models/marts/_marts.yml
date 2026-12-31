@@ -1,0 +1,107 @@
+# =====================================================================
+# LABS 3-5 - docs and tests for the marts
+#
+# fct_earthquakes
+#   - earthquake_id: unique + not_null      (the guarantee of gold)
+#   - depth_class:   accepted_values [shallow, intermediate, deep, unknown]
+#   - magnitude_class: accepted_values (the classes you chose)
+#   - is_significant: not_null
+#
+# agg_daily_summary
+#   - event_date: unique + not_null
+#
+# agg_grid_activity
+#   - TODO: the grain is (cell_lat, cell_lon). How do you test that a
+#     COMBINATION is unique? Look up `dbt_utils.unique_combination_of_columns`,
+#     or write a singular test in tests/ (no extra package needed).
+# =====================================================================
+version: 2
+
+models:
+  - name: fct_earthquakes
+    description: "TODO"
+    columns:
+      - name: earthquake_id
+        data_tests:
+          - unique
+          - not_null
+      # TODO: depth_class, magnitude_class, is_significant ...
+
+  - name: agg_daily_summary
+    description: >
+      One row per calendar day (UTC), from the first to the last event_date
+      in fct_earthquakes, including days with 0 earthquakes. Feeds the Daily
+      Brief and the time-series chart.
+    columns:
+      - name: event_date
+        description: "Calendar day in UTC. The grain of this model."
+        data_tests:
+          - unique
+          - not_null
+      - name: event_count
+        description: "Number of earthquakes that day (0 when none)."
+        data_tests:
+          - not_null
+      - name: significant_count
+        description: "Earthquakes with significance >= 600."
+      - name: m45_count
+        description: "Earthquakes with magnitude >= 4.5 (comparable worldwide)."
+      - name: tsunami_flag_count
+        description: "Events flagged for tsunami information. A flag does NOT mean a tsunami happened."
+      - name: max_magnitude
+        description: "Largest magnitude that day. Null when there were no earthquakes."
+      - name: max_magnitude_place
+        description: "Place of the largest earthquake that day."
+      - name: avg_depth_km
+        description: "Average depth in km. Null when there were no earthquakes."
+      - name: is_covered
+        description: >
+          True when a fetched window (from source_file, end date exclusive)
+          includes this day. False means we have no data for the day, not that
+          it was calm. Limitation: a fetch that returned 0 events writes no
+          rows, so its window is not visible here.
+        data_tests:
+          - not_null
+
+  - name: agg_grid_activity
+    description: >
+      One row per 1 x 1 degree grid cell (cell_lat, cell_lon) that has at least
+      one earthquake in fct_earthquakes. Feeds the map layer of the dashboard.
+      The grain (unique cell) is checked by tests/assert_grid_cell_unique.sql.
+    columns:
+      - name: cell_lat
+        description: "floor(latitude): the southern edge of the cell, in degrees."
+        data_tests:
+          - not_null
+      - name: cell_lon
+        description: "floor(longitude): the western edge of the cell, in degrees."
+        data_tests:
+          - not_null
+      - name: center_lat
+        description: "Cell center latitude (cell_lat + 0.5): where the map draws the dot."
+      - name: center_lon
+        description: "Cell center longitude (cell_lon + 0.5)."
+      - name: event_count
+        description: "All earthquakes in the cell."
+        data_tests:
+          - not_null
+      - name: count_m25
+        description: "Earthquakes with magnitude >= 2.5."
+      - name: count_m45
+        description: "Earthquakes with magnitude >= 4.5. Used for the tier, because it is comparable worldwide."
+      - name: significant_count
+        description: "Earthquakes with significance >= 600."
+      - name: max_magnitude
+        description: "Largest magnitude in the cell."
+      - name: last_event_time
+        description: "Time of the most recent earthquake in the cell (UTC)."
+      - name: activity_tier
+        description: >
+          Relative activity in our data, NOT hazard. 'none' = no M4.5+ event;
+          otherwise the percent_rank of count_m45 among active cells
+          (low, medium, high, very high).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['none', 'low', 'medium', 'high', 'very high']

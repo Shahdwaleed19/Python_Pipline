@@ -1,0 +1,10 @@
+
+version: 2
+
+sources:
+  - name: usgs
+    schema: main
+    tables:
+      - name: earthquakes
+        config:
+          external_location: "read_parquet('../data/silver/*.parquet')"

@@ -1,0 +1,16 @@
+# Project-local dbt profile. Run dbt from inside earthquake_dbt/ with:
+#   dbt <command> --profiles-dir .
+# Paths are relative to earthquake_dbt/ (where dbt runs).
+earthquake_dbt:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ../data/gold/earthquakes.duckdb
+      threads: 1
+      # Write the database in the DuckDB 1.5 file format, so older readers
+      # (the DuckDB CLI 1.5.x, VS Code extensions) can open it.
+      # Only applies when the file is CREATED: delete the .duckdb and
+      # rebuild after changing it.
+      config_options:
+        storage_compatibility_version: v1.5.0
