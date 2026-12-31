@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Seismic Activity 2026</title>
+<script src="https://cdn.jsdelivr.net/npm/globe.gl@2.46.2/dist/globe.gl.min.js"></script>
+<style>
+  :root {
+    --space-1: #04060b;
+    --space-2: #0b1322;
+    --panel: rgba(16, 22, 34, 0.62);
+    --panel-border: rgba(140, 180, 255, 0.14);
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: rgba(255, 255, 255, 0.07);
+    --series-1: #338ced;      /* blue: the one data series */
+    --accent: #e76624;        /* orange: the largest earthquakes */
+    --tier-low: #1757ac;
+    --tier-medium: #257de0;
+    --tier-high: #6aabf1;
+    --tier-very-high: #b6d5f8;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 55%, var(--space-2) 0%, var(--space-1) 70%);
+    color: var(--text-primary);
+    font: 13px/1.4 "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  }
+  #globe { position: absolute; inset: 0; }
+
+  /* ---------- glass panels ---------- */
+  .panel {
+    position: absolute;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    padding: 14px 16px;
+  }
+  .panel h3 {
+    margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--text-secondary);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .panel h3::before {
+    content: ""; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--series-1); box-shadow: 0 0 8px var(--series-1);
+  }
+  .muted { color: var(--text-secondary); }
+
+  /* ---------- top bar ---------- */
+  .topbar {
+    position: absolute; top: 16px; left: 20px; right: 20px;
+    display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .mark {
+    width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #1757ac, #338ced); box-shadow: 0 0 18px rgba(51, 140, 237, 0.55);
+  }
+  .brand h1 { margin: 0; font-size: 17px; letter-spacing: 0.14em; font-weight: 700; }
+  .brand .sub { font-size: 11px; color: var(--text-secondary); letter-spacing: 0.04em; }
+  .chips { display: flex; gap: 8px; }
+  .chip {
+    padding: 6px 12px; border-radius: 999px; font-size: 11.5px;
+    background: var(--panel); border: 1px solid var(--panel-border);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  }
+  .chip b { color: var(--text-primary); font-weight: 600; }
+  .dot-live {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
+    background: #0aac23; box-shadow: 0 0 8px #0aac23; vertical-align: 1px;
+  }
+
+  /* ---------- left column ---------- */
+  .col {
+    position: absolute; top: 74px; bottom: 20px; display: flex; flex-direction: column; gap: 12px;
+    pointer-events: none;
+  }
+  .col > .panel { position: relative; pointer-events: auto; }
+  #left { left: 20px; width: 300px; }
+  #right { right: 20px; width: 360px; }
+  .hero-num { font-size: 40px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.05; }
+  .hero-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+  .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; margin-top: 14px; }
+  .kpi .v { font-size: 22px; font-weight: 650; }
+  .kpi .l { font-size: 11.5px; color: var(--text-secondary); }
+  .largest-card {
+    margin-top: 14px; padding: 10px 12px; border-radius: 10px;
+    background: rgba(231, 102, 36, 0.10); border: 1px solid rgba(231, 102, 36, 0.35);
+  }
+  .largest-card .v { font-size: 20px; font-weight: 700; }
+  .largest-card .v span { color: var(--accent); }
+
+  #regions { flex: 1; min-height: 0; overflow: hidden; }
+  .rank-row {
+    display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center;
+    padding: 6px 0; border-bottom: 1px solid var(--grid);
+  }
+  .rank-row:last-child { border-bottom: 0; }
+  .rank-row .n { font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .rank-row .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rank-row .val { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .rank-bar { grid-column: 2 / 4; height: 3px; border-radius: 2px; background: var(--grid); margin-top: 3px; }
+  .rank-bar i { display: block; height: 100%; border-radius: 2px; background: var(--series-1);
+                box-shadow: 0 0 6px rgba(51, 140, 237, 0.6); }
+
+  /* ---------- right column ---------- */
+  #gauges { flex: 1; min-height: 150px; }
+  .gauge-row { display: flex; justify-content: space-around; align-items: center; height: calc(100% - 26px); }
+  .gauge { text-align: center; }
+  .gauge .cap { font-size: 11.5px; color: var(--text-secondary); margin-top: 6px; max-width: 140px; }
+
+  /* ---------- bottom center ---------- */
+  #months { left: 340px; right: 400px; bottom: 20px; height: 132px; }
+  #legend {
+    left: 340px; bottom: 166px; padding: 8px 12px; font-size: 11.5px; color: var(--text-secondary);
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  /* ---------- tooltip ---------- */
+  #tip {
+    position: absolute; pointer-events: none; z-index: 20; display: none;
+    background: rgba(12, 16, 26, 0.94); border: 1px solid var(--panel-border); border-radius: 8px;
+    padding: 7px 10px; font-size: 12px; white-space: nowrap; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  }
+  .globe-tip {
+    background: rgba(12, 16, 26, 0.94); border: 1px solid var(--panel-border); border-radius: 8px;
+    padding: 8px 11px; font: 12px/1.45 "Segoe UI", Inter, system-ui, sans-serif; color: var(--text-primary);
+  }
+  .pin {
+    transform: translate(-50%, -120%); pointer-events: none;
+    padding: 3px 8px; border-radius: 999px; font: 600 11px "Segoe UI", system-ui, sans-serif;
+    color: #fff; background: rgba(231, 102, 36, 0.92); box-shadow: 0 0 14px rgba(231, 102, 36, 0.7);
+    white-space: nowrap;
+  }
+  svg text { fill: var(--text-secondary); font-size: 10.5px; }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-secondary); }
+</style>
+</head>
+<body>
+<div id="globe"></div>
+<div id="loading">Loading globe…</div>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="mark">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#fff" stroke-width="1.8"
+           stroke-linecap="round" stroke-linejoin="round"><polyline points="1,11 5,11 7,5 10,16 13,8 15,11 19,11"/></svg>
+    </div>
+    <div>
+      <h1>SEISMIC ACTIVITY 2026</h1>
+      <div class="sub" id="subtitle"></div>
+    </div>
+  </div>
+  <div class="chips">
+    <div class="chip"><span class="dot-live"></span><b id="coverage"></b> days with data</div>
+    <div class="chip">Source <b>USGS</b> · gold layer</div>
+  </div>
+</div>
+
+<div class="col" id="left">
+<div class="panel" id="kpis">
+  <h3>Earthquakes recorded</h3>
+  <div class="hero-num" id="k-total"></div>
+  <div class="hero-label">all magnitudes, 2026</div>
+  <div class="kpi-grid">
+    <div class="kpi"><div class="v" id="k-m45"></div><div class="l">M4.5 and above</div></div>
+    <div class="kpi"><div class="v" id="k-sig"></div><div class="l">Significant (sig ≥ 600)</div></div>
+    <div class="kpi"><div class="v" id="k-tsu"></div><div class="l">Tsunami flags*</div></div>
+    <div class="kpi"><div class="v" id="k-rate"></div><div class="l">M4.5+ per day</div></div>
+  </div>
+  <div class="largest-card">
+    <div class="muted" style="font-size:11px;letter-spacing:.08em">LARGEST EARTHQUAKE</div>
+    <div class="v"><span id="k-max"></span></div>
+    <div id="k-max-place" style="font-size:12px"></div>
+  </div>
+  <div class="muted" style="font-size:10.5px;margin-top:8px">* a flag means tsunami information was issued, not that a tsunami happened</div>
+</div>
+
+<div class="panel" id="regions">
+  <h3>Most active regions · M4.5+</h3>
+  <div id="region-list"></div>
+</div>
+</div>
+
+<div class="col" id="right">
+<div class="panel" id="trend">
+  <h3>M4.5+ earthquakes per day</h3>
+  <svg id="trend-svg" width="328" height="170"></svg>
+</div>
+
+<div class="panel" id="mags">
+  <h3>Magnitude classes · log scale</h3>
+  <svg id="mag-svg" width="328" height="185"></svg>
+</div>
+
+<div class="panel" id="gauges">
+  <h3>Data quality</h3>
+  <div class="gauge-row">
+    <div class="gauge"><svg id="g-cov" width="104" height="104"></svg><div class="cap">Days with data</div></div>
+    <div class="gauge"><svg id="g-rev" width="104" height="104"></svg><div class="cap">Reviewed by a seismologist</div></div>
+  </div>
+</div>
+</div>
+
+<div class="panel" id="legend"></div>
+
+<div class="panel" id="months">
+  <h3>M4.5+ per month</h3>
+  <svg id="month-svg" width="100%" height="92"></svg>
+</div>
+
+<div id="tip"></div>
+
+<script>
+const DATA = __DATA__;
+const TIER = {
+  "low": "#1757ac", "medium": "#257de0", "high": "#6aabf1", "very high": "#b6d5f8"
+};
+const BLUE = "#338ced", ORANGE = "#e76624", GRID = "rgba(255,255,255,0.07)";
+const fmt = n => Number(n).toLocaleString("en-US");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const tip = $("tip");
+function showTip(html, x, y) {
+  tip.innerHTML = html; tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.min(x + 14, innerWidth - w - 8) + "px";
+  tip.style.top = Math.max(8, y - h - 10) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+
+// ---------- header and KPIs ----------
+const ov = DATA.overview;
+$("subtitle").textContent = `USGS earthquakes · ${ov.first_day} – ${ov.last_day} (UTC)`;
+$("coverage").textContent = `${ov.covered_days} / ${ov.n_days}`;
+$("k-total").textContent = fmt(ov.event_count);
+$("k-m45").textContent = fmt(ov.m45_count);
+$("k-sig").textContent = fmt(ov.significant_count);
+$("k-tsu").textContent = fmt(ov.tsunami_flag_count);
+$("k-rate").textContent = (ov.m45_count / ov.covered_days).toFixed(1);
+$("k-max").textContent = "M" + ov.max_magnitude.toFixed(1);
+$("k-max-place").textContent = `${ov.max_magnitude_place} · ${ov.max_magnitude_date}`;
+
+// ---------- regions ranking ----------
+const maxRegion = Math.max(...DATA.regions.map(r => r.m45_count));
+$("region-list").innerHTML = DATA.regions.slice(0, 7).map((r, i) => `
+  <div class="rank-row" title="${esc(r.region)}: ${fmt(r.m45_count)} M4.5+ of ${fmt(r.event_count)} events, largest M${r.max_magnitude}">
+    <div class="n">${String(i + 1).padStart(2, "0")}</div>
+    <div class="name">${esc(r.region)}</div>
+    <div class="val">${fmt(r.m45_count)}</div>
+    <div></div><div class="rank-bar" style="grid-column:2/4"><i style="width:${(r.m45_count / maxRegion * 100).toFixed(1)}%"></i></div>
+  </div>`).join("");
+
+// ---------- daily trend: area + line, crosshair tooltip ----------
+(function trend() {
+  const svg = $("trend-svg"), W = 328, H = 170, m = {l: 30, r: 6, t: 8, b: 20};
+  const d = DATA.daily, n = d.length;
+  const maxV = Math.ceil(Math.max(...d.map(x => x.m45)) / 20) * 20;
+  const x = i => m.l + i / (n - 1) * (W - m.l - m.r);
+  const y = v => H - m.b - v / maxV * (H - m.t - m.b);
+  const defs = el("defs", {}, svg);
+  const g = el("linearGradient", {id: "fill", x1: 0, y1: 0, x2: 0, y2: 1}, defs);
+  el("stop", {offset: "0%", "stop-color": BLUE, "stop-opacity": 0.45}, g);
+  el("stop", {offset: "100%", "stop-color": BLUE, "stop-opacity": 0}, g);
+  for (let v = 0; v <= maxV; v += maxV / 4) {
+    el("line", {x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: GRID}, svg);
+    el("text", {x: m.l - 6, y: y(v) + 3, "text-anchor": "end"}, svg).textContent = v;
+  }
+  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  d.forEach((p, i) => {
+    if (p.date.endsWith("-01") && Number(p.date.slice(5, 7)) % 3 === 1)
+      el("text", {x: x(i), y: H - 5}, svg).textContent = months[Number(p.date.slice(5, 7)) - 1];
+  });
+  const pts = d.map((p, i) => `${x(i).toFixed(1)},${y(p.m45).toFixed(1)}`).join(" ");
+  el("polygon", {points: `${x(0)},${y(0)} ${pts} ${x(n - 1)},${y(0)}`, fill: "url(#fill)"}, svg);
+  el("polyline", {points: pts, fill: "none", stroke: BLUE, "stroke-width": 1.6, "stroke-linejoin": "round",
+                  style: "filter: drop-shadow(0 0 4px rgba(51,140,237,.7))"}, svg);
+  const rule = el("line", {y1: m.t, y2: H - m.b, stroke: "rgba(255,255,255,.35)", visibility: "hidden"}, svg);
+  const dot = el("circle", {r: 4, fill: BLUE, stroke: "#0b1322", "stroke-width": 2, visibility: "hidden"}, svg);
+  const hit = el("rect", {x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent"}, svg);
+  hit.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(n - 1, Math.round((ev.clientX - r.left - m.l) / (W - m.l - m.r) * (n - 1))));
+    const p = d[i];
+    rule.setAttribute("x1", x(i)); rule.setAttribute("x2", x(i)); rule.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(p.m45)); dot.setAttribute("visibility", "visible");
+    const day = new Date(p.date + "T00:00:00Z").toLocaleDateString("en-GB", {weekday: "short", day: "2-digit", month: "short", timeZone: "UTC"});
+    showTip(`<b>${day}</b><br>M4.5+: <b>${fmt(p.m45)}</b><br><span class="muted">all magnitudes: ${fmt(p.all)}</span>`, ev.clientX, ev.clientY);
+  });
+  hit.addEventListener("mouseleave", () => { rule.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); hideTip(); });
+})();
+
+// ---------- magnitude classes: log-scale bars from a baseline of 1 ----------
+(function mags() {
+  const svg = $("mag-svg"), W = 328, H = 185, m = {l: 34, r: 6, t: 16, b: 20};
+  const d = DATA.magnitudes, maxLog = 6;  // up to 1,000,000
+  const y = v => H - m.b - Math.log10(Math.max(v, 1)) / maxLog * (H - m.t - m.b);
+  [1, 10, 100, 1000, 10000, 100000, 1000000].forEach(v => {
+    el("line", {x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: GRID}, svg);
+    el("text", {x: m.l - 6, y: y(v) + 3, "text-anchor": "end"}, svg).textContent = v >= 1000 ? (v / 1000) + "k" : v;
+  });
+  const band = (W - m.l - m.r) / d.length, bw = band * 0.56;
+  d.forEach((c, i) => {
+    const x0 = m.l + i * band + (band - bw) / 2, top = y(c.events), base = y(1);
+    const bar = el("path", {
+      d: `M${x0},${base} V${top + 4} Q${x0},${top} ${x0 + 4},${top} H${x0 + bw - 4} Q${x0 + bw},${top} ${x0 + bw},${top + 4} V${base} Z`,
+      fill: BLUE, style: "filter: drop-shadow(0 0 5px rgba(51,140,237,.45)); cursor: default"}, svg);
+    el("text", {x: x0 + bw / 2, y: top - 4, "text-anchor": "middle", style: "fill:#efefef;font-size:10.5px"}, svg).textContent = fmt(c.events);
+    el("text", {x: x0 + bw / 2, y: H - 5, "text-anchor": "middle"}, svg).textContent = c.magnitude_class;
+    const hit = el("rect", {x: m.l + i * band, y: m.t, width: band, height: H - m.t - m.b, fill: "transparent"}, svg);
+    const ranges = {minor: "below 4", light: "4 – 4.9", moderate: "5 – 5.9", strong: "6 – 6.9", major: "7 and above"};
+    hit.addEventListener("mousemove", ev => showTip(`<b>${c.magnitude_class}</b> (M ${ranges[c.magnitude_class]})<br>${fmt(c.events)} earthquakes`, ev.clientX, ev.clientY));
+    hit.addEventListener("mouseleave", hideTip);
+  });
+})();
+
+// ---------- ring gauges ----------
+function gauge(id, share, label) {
+  const svg = $(id), c = 52, r = 42, len = 2 * Math.PI * r;
+  el("circle", {cx: c, cy: c, r, fill: "none", stroke: GRID, "stroke-width": 8}, svg);
+  el("circle", {cx: c, cy: c, r, fill: "none", stroke: BLUE, "stroke-width": 8, "stroke-linecap": "round",
+                "stroke-dasharray": `${len * share} ${len}`, transform: `rotate(-90 ${c} ${c})`,
+                style: "filter: drop-shadow(0 0 6px rgba(51,140,237,.8))"}, svg);
+  el("text", {x: c, y: c + 6, "text-anchor": "middle", style: "fill:#efefef;font-size:20px;font-weight:700"}, svg).textContent = Math.round(share * 100) + "%";
+  svg.parentElement.title = label;
+}
+gauge("g-cov", ov.covered_days / ov.n_days, `${ov.covered_days} of ${ov.n_days} days have data`);
+gauge("g-rev", ov.reviewed_share, `${(ov.reviewed_share * 100).toFixed(1)}% of earthquakes have status 'reviewed'`);
+
+// ---------- monthly strip ----------
+(function monthsStrip() {
+  const svg = $("month-svg");
+  const draw = () => {
+    svg.innerHTML = "";
+    const W = svg.clientWidth, H = 92, m = {t: 14, b: 16};
+    const d = DATA.monthly, maxV = Math.max(...d.map(x => x.m45_count));
+    const band = W / d.length, bw = Math.min(band * 0.6, 46);
+    const names = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    d.forEach((p, i) => {
+      const h = p.m45_count / maxV * (H - m.t - m.b), x0 = i * band + (band - bw) / 2, top = H - m.b - h;
+      el("rect", {x: x0, y: top, width: bw, height: h, rx: 4, fill: BLUE, opacity: 0.85}, svg);
+      el("text", {x: x0 + bw / 2, y: top - 3, "text-anchor": "middle", style: "fill:#efefef;font-size:10px"}, svg).textContent = fmt(p.m45_count);
+      el("text", {x: x0 + bw / 2, y: H - 3, "text-anchor": "middle"}, svg).textContent = names[Number(p.month.slice(5, 7)) - 1];
+      const hit = el("rect", {x: i * band, y: 0, width: band, height: H, fill: "transparent"}, svg);
+      hit.addEventListener("mousemove", ev => showTip(`<b>${names[Number(p.month.slice(5, 7)) - 1]} 2026</b><br>M4.5+: <b>${fmt(p.m45_count)}</b><br>all: ${fmt(p.event_count)} · largest M${p.max_magnitude}`, ev.clientX, ev.clientY));
+      hit.addEventListener("mouseleave", hideTip);
+    });
+  };
+  draw(); addEventListener("resize", draw);
+})();
+
+// ---------- legend ----------
+$("legend").innerHTML =
+  `<span>Column height = M4.5+ events per 1°×1° cell</span>` +
+  Object.entries(TIER).map(([t, c]) => `<span><i class="sw" style="background:${c}"></i>${t}</span>`).join("") +
+  `<span><i class="sw" style="background:${ORANGE};border-radius:50%"></i>10 largest</span>`;
+
+// ---------- globe ----------
+const cells = DATA.cells, maxCell = Math.max(...cells.map(c => c.count_m45));
+const largest = DATA.largest;
+const world = Globe()($("globe"))
+  .backgroundColor("rgba(0,0,0,0)")
+  .globeImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2/example/img/earth-blue-marble.jpg")
+  .bumpImageUrl("https://cdn.jsdelivr.net/npm/three-globe@2/example/img/earth-topology.png")
+  .showAtmosphere(true).atmosphereColor(BLUE).atmosphereAltitude(0.2)
+  .pointsData(cells)
+  .pointLat("center_lat").pointLng("center_lon")
+  .pointAltitude(c => 0.004 + c.count_m45 / maxCell * 0.32)
+  .pointRadius(0.42)
+  .pointColor(c => TIER[c.activity_tier])
+  .pointsMerge(false)
+  .pointLabel(c => `<div class="globe-tip"><b>${esc(c.activity_tier)}</b> activity<br>
+      Cell ${c.cell_lat}°, ${c.cell_lon}°<br>M4.5+ events: <b>${fmt(c.count_m45)}</b><br>
+      All events: ${fmt(c.event_count)}<br>Largest: M${c.max_magnitude}</div>`)
+  .ringsData(largest)
+  .ringLat("latitude").ringLng("longitude")
+  .ringColor(() => t => `rgba(231,102,36,${1 - t})`)
+  .ringMaxRadius(q => 2 + (q.magnitude - 7) * 4)
+  .ringPropagationSpeed(1.6).ringRepeatPeriod(1400)
+  .htmlElementsData(largest.slice(0, 5))
+  .htmlLat("latitude").htmlLng("longitude").htmlAltitude(0.02)
+  .htmlElement(q => {
+    const e = document.createElement("div");
+    e.className = "pin";
+    e.textContent = "M" + q.magnitude.toFixed(1);
+    return e;
+  })
+  .onGlobeReady(() => { $("loading").style.display = "none"; });
+
+world.pointOfView({lat: 12, lng: 150, altitude: 2.05}, 0);
+// dim the daylight texture so the data columns stay the brightest thing on screen
+const material = world.globeMaterial();
+material.color.setHex(0x5a6b8c);
+material.shininess = 6;
+const controls = world.controls();
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.35;
+controls.enableZoom = true;
+$("globe").addEventListener("pointerdown", () => { controls.autoRotate = false; });
+
+function fit() { world.width(innerWidth).height(innerHeight); }
+fit(); addEventListener("resize", fit);
+</script>
+</body>
+</html>

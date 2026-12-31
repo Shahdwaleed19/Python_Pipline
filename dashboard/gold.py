@@ -12,6 +12,7 @@ variables before running it. One source of truth for the box, the 180-degree
 rule and the covered-days rate.
 """
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -116,7 +117,9 @@ def largest_earthquakes(limit: int = 10, db_path: Path = DB_PATH) -> pd.DataFram
             place,
             round(depth_km) as depth_km,
             is_significant,
-            tsunami as tsunami_flag
+            tsunami as tsunami_flag,
+            round(latitude, 2) as latitude,
+            round(longitude, 2) as longitude
         from fct_earthquakes
         order by magnitude desc, event_time
         limit ?
@@ -124,6 +127,88 @@ def largest_earthquakes(limit: int = 10, db_path: Path = DB_PATH) -> pd.DataFram
         [limit],
         db_path=db_path,
     )
+
+
+def top_regions(limit: int = 8, db_path: Path = DB_PATH) -> pd.DataFrame:
+    """Regions ranked by M4.5+ events (region is the text after the last comma of place)."""
+    return query(
+        """
+        select
+            region,
+            count(*) filter (where magnitude >= 4.5) as m45_count,
+            count(*)                                 as event_count,
+            round(max(magnitude), 1)                 as max_magnitude
+        from fct_earthquakes
+        where region is not null
+        group by region
+        order by m45_count desc, event_count desc
+        limit ?
+        """,
+        [limit],
+        db_path=db_path,
+    )
+
+
+def monthly(db_path: Path = DB_PATH) -> pd.DataFrame:
+    return query(
+        """
+        select
+            strftime(date_trunc('month', event_date), '%Y-%m') as month,
+            sum(m45_count)    as m45_count,
+            sum(event_count)  as event_count,
+            round(max(max_magnitude), 1) as max_magnitude
+        from agg_daily_summary
+        group by 1
+        order by 1
+        """,
+        db_path=db_path,
+    )
+
+
+def reviewed_share(db_path: Path = DB_PATH) -> float:
+    """Share of earthquakes a seismologist reviewed (status = 'reviewed')."""
+    df = query(
+        "select avg(case when status = 'reviewed' then 1.0 else 0.0 end) as share from fct_earthquakes",
+        db_path=db_path,
+    )
+    return float(df["share"][0])
+
+
+def globe_payload(db_path: Path = DB_PATH) -> str:
+    """Everything the globe view needs, as JSON that is safe to embed in a <script> tag."""
+    ov = overview(db_path)
+    cells = grid_cells(db_path)
+    cells = cells[cells["count_m45"] > 0]
+    days = daily(db_path)
+    payload = {
+        "overview": {
+            "event_count": int(ov["event_count"]),
+            "m45_count": int(ov["m45_count"]),
+            "significant_count": int(ov["significant_count"]),
+            "tsunami_flag_count": int(ov["tsunami_flag_count"]),
+            "max_magnitude": float(ov["max_magnitude"]),
+            "max_magnitude_place": ov["max_magnitude_place"],
+            "max_magnitude_date": f"{ov['max_magnitude_date']:%d %b %Y}",
+            "first_day": f"{ov['first_day']:%d %b %Y}",
+            "last_day": f"{ov['last_day']:%d %b %Y}",
+            "n_days": int(ov["n_days"]),
+            "covered_days": int(ov["covered_days"]),
+            "reviewed_share": reviewed_share(db_path),
+        },
+        "cells": cells[["center_lat", "center_lon", "cell_lat", "cell_lon", "count_m45",
+                        "event_count", "max_magnitude", "activity_tier"]].to_dict("records"),
+        "largest": largest_earthquakes(10, db_path)[
+            ["time_utc", "magnitude", "place", "depth_km", "latitude", "longitude"]].to_dict("records"),
+        "regions": top_regions(8, db_path).to_dict("records"),
+        "daily": [
+            {"date": f"{d:%Y-%m-%d}", "m45": int(m), "all": int(a)}
+            for d, m, a in zip(days["event_date"], days["m45_count"], days["event_count"])
+        ],
+        "monthly": monthly(db_path).to_dict("records"),
+        "magnitudes": magnitude_distribution(db_path).astype({"magnitude_class": str}).to_dict("records"),
+    }
+    # "</" inside a <script> tag would end it early: escape it
+    return json.dumps(payload, default=float).replace("</", "<\\/")
 
 
 # ---------- risk screening ----------
