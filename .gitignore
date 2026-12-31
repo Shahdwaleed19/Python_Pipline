@@ -7,4 +7,7 @@ __pycache__/
 .pytest_cache/
 logs/
 *.db
+*.duckdb
+*.duckdb.wal
 data/
+dbt_internal_packages/

@@ -7,3 +7,4 @@ logs/
 
 .user.yml
 dbt_internal_packages/
+earthquakes
