@@ -58,13 +58,13 @@ def component_mtime() -> float:
 # ---------- data (cached; each load opens the DB read-only and closes it) ----------
 
 @st.cache_data(ttl=600, show_spinner="Loading the gold layer…")
-def load_static(db_mtime: float) -> dict:
-    # db_mtime is part of the cache key: a new dbt build gives new data at once
+def load_static(data_key: float) -> dict:
+    # data_key is part of the cache key: new data or new gold.py code reloads it
     return gold.globe_payload()
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def load_tables(db_mtime: float) -> dict:
+def load_tables(data_key: float) -> dict:
     return {
         "largest": gold.largest_earthquakes(20),
         "regions": gold.top_regions(30),
@@ -126,13 +126,16 @@ if not gold.DB_PATH.exists():
     )
     st.stop()
 
-db_mtime = gold.DB_PATH.stat().st_mtime
+# the cache key covers both the data and the code that shapes it: a new dbt
+# build OR a change to gold.py gives fresh results at once (a code-only
+# redeploy used to keep serving the previous payload until the TTL ran out)
+data_key = max(gold.DB_PATH.stat().st_mtime, Path(gold.__file__).stat().st_mtime)
 globe = globe_component(component_mtime())
 globe(
     key="globe",
     data={
-        "version": f"{db_mtime}",
-        "static": load_static(db_mtime),
+        "version": f"{data_key}",
+        "static": load_static(data_key),
         "cities": city_records(),
         "screening": st.session_state.get("screening"),
     },
@@ -142,7 +145,7 @@ globe(
 # ---------- tables (every number on the globe, readable without a mouse) ----------
 
 st.markdown("<div class='section-title'>Data behind the globe</div>", unsafe_allow_html=True)
-tables = load_tables(db_mtime)
+tables = load_tables(data_key)
 t1, t2, t3, t4, t5 = st.tabs(["Largest earthquakes", "Regions", "Months", "Days", "Grid cells"])
 with t1:
     st.dataframe(tables["largest"], hide_index=True, width="stretch")
