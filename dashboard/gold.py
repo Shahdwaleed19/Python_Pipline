@@ -60,9 +60,7 @@ def overview(db_path: Path = DB_PATH) -> dict:
             count(*) filter (where magnitude >= 4.5)         as m45_count,
             count(*) filter (where is_significant)           as significant_count,
             count(*) filter (where tsunami)                  as tsunami_flag_count,
-            max(magnitude)                                   as max_magnitude,
-            arg_max(place, magnitude)                        as max_magnitude_place,
-            arg_max(event_date, magnitude)                   as max_magnitude_date
+            max(magnitude)                                   as max_magnitude
         from fct_earthquakes
         """,
         db_path=db_path,
@@ -79,6 +77,20 @@ def overview(db_path: Path = DB_PATH) -> dict:
         db_path=db_path,
     )
     return {**events.iloc[0].to_dict(), **days.iloc[0].to_dict()}
+
+
+def largest_earthquakes_tied(db_path: Path = DB_PATH) -> pd.DataFrame:
+    """Every earthquake at the year's top magnitude: there can be a tie
+    (2026 has two M7.8), and picking one with arg_max would hide the other."""
+    return query(
+        """
+        select earthquake_id as id, place, event_date
+        from fct_earthquakes
+        where magnitude = (select max(magnitude) from fct_earthquakes)
+        order by event_time
+        """,
+        db_path=db_path,
+    )
 
 
 def grid_cells(db_path: Path = DB_PATH) -> pd.DataFrame:
@@ -247,8 +259,10 @@ def globe_payload(db_path: Path = DB_PATH) -> dict:
             "significant_count": int(ov["significant_count"]),
             "tsunami_flag_count": int(ov["tsunami_flag_count"]),
             "max_magnitude": float(ov["max_magnitude"]),
-            "max_magnitude_place": ov["max_magnitude_place"],
-            "max_magnitude_date": f"{ov['max_magnitude_date']:%d %b %Y}",
+            "max_magnitude_events": [
+                {"id": r.id, "place": r.place, "date": f"{r.event_date:%d %b %Y}"}
+                for r in largest_earthquakes_tied(db_path).itertuples()
+            ],
             "first_day": f"{ov['first_day']:%d %b %Y}",
             "last_day": f"{ov['last_day']:%d %b %Y}",
             "n_days": int(ov["n_days"]),

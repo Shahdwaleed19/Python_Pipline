@@ -143,8 +143,12 @@ function createApp(host) {
     $("k-sig").textContent = fmt(ov.significant_count);
     $("k-tsu").textContent = fmt(ov.tsunami_flag_count);
     $("k-rate").textContent = (ov.m45_count / ov.covered_days).toFixed(1);
-    $("k-max").textContent = "M" + ov.max_magnitude.toFixed(1);
-    $("k-max-place").textContent = `${ov.max_magnitude_place} · ${ov.max_magnitude_date}`;
+    // the top magnitude can be a tie (2026: two M7.8); list every one of them
+    const tied = ov.max_magnitude_events || [];
+    $("k-max-label").textContent = tied.length > 1 ? `Largest earthquake · a ${tied.length}-way tie` : "Largest earthquake";
+    $("k-max").textContent = "M" + ov.max_magnitude.toFixed(1) + (tied.length > 1 ? ` ×${tied.length}` : "");
+    $("k-max-list").innerHTML = tied.map((q) =>
+      `<button type="button" class="sg-largest-p" data-largest="${esc(q.id)}" title="Show this earthquake">${esc(q.place)} · ${esc(q.date)}</button>`).join("");
     $("k-quality").innerHTML =
       `<span><b>${Math.round((ov.covered_days / ov.n_days) * 100)}%</b> days with data</span>` +
       `<span><b>${Math.round(ov.reviewed_share * 100)}%</b> reviewed by a seismologist</span>`;
@@ -741,7 +745,11 @@ function createApp(host) {
       }
     }
   });
-  on($("k-largest"), "click", () => { if (S.largest[0]) openEvent(S.largest[0], true); });
+  on($("k-max-list"), "click", (ev) => {
+    const b = ev.target.closest("[data-largest]");
+    const e = b && S.events.find((x) => x.id === b.dataset.largest);
+    if (e) openEvent(e, true);
+  });
 
   // ===== size =====
   function fit() {
