@@ -4,7 +4,7 @@ An end-to-end data pipeline for every earthquake the USGS recorded in 2026: it
 pulls the raw feed, cleans it, models it with dbt, and serves it as an
 interactive 3D globe.
 
-**Live dashboard:** _link added after the first deploy_
+**Live dashboard:** https://usgs-dashboard-2026.streamlit.app/
 
 ![The dashboard](docs/dashboard.png)
 
