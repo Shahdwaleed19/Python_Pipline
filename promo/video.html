@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Seismic Activity 2026 - promo</title>
+<style>
+  html, body { margin: 0; background: #000; }
+  canvas { display: block; }
+</style>
+<script src="lib/d3.min.js"></script>
+<script src="lib/topojson-client.min.js"></script>
+<script src="assets/data.js"></script>
+<script src="assets/assets.js"></script>
+</head>
+<body>
+<canvas id="c" width="1080" height="1350"></canvas>
+<script>
+// Promo video for the Seismic Activity Pipeline, drawn on one canvas.
+// render(t) draws the frame at t seconds and is pure (no randomness that is
+// not seeded, no clock), so render.py can step through it frame by frame.
+// Every number on screen comes from the gold layer (assets/data.js) or from
+// the pipeline's own run (backfill, dbt build, pytest).
+
+const W = 1080, H = 1350, CX = W / 2;
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+
+const C = {
+  bg: "#05070b", ink: "#f2f4f8", ink2: "#9aa3b2", ink3: "#5d6676",
+  blue: "#338ced", blue2: "#6aabf1", blue3: "#b6d5f8", deep: "#1757ac",
+  orange: "#e76624", land: "#1a212c", landEdge: "#2d3746",
+};
+const SANS = '"Segoe UI", system-ui, sans-serif';
+const MONO = 'Consolas, "Cascadia Mono", monospace';
+
+// ---------- timeline (seconds); render.py reads it for the sound design ----------
+const T = {
+  intro: [0, 3.4], product: [3.4, 9.6], pipeline: [9.6, 15.6], stack: [15.6, 20.4],
+  year: [20.4, 25.8], largest: [25.8, 30.0], deepest: [30.0, 33.8], smallest: [33.8, 37.2],
+  busiest: [37.2, 41.0], regions: [41.0, 44.6], end: [44.6, 48.6],
+};
+const DURATION = 48.6;
+const YEAR_SWEEP = [20.7, 25.2];
+const HITS = [
+  { t: 0.25, kind: "soft" }, { t: 2.45, kind: "big" }, { t: 3.4, kind: "big" }, { t: 6.5, kind: "mid" },
+  { t: 9.6, kind: "big" }, { t: 15.6, kind: "big" }, { t: 20.4, kind: "big" }, { t: 26.85, kind: "huge" },
+  { t: 30.0, kind: "mid" }, { t: 32.15, kind: "mid" }, { t: 33.8, kind: "mid" }, { t: 37.2, kind: "mid" },
+  { t: 39.35, kind: "big" }, { t: 41.0, kind: "mid" }, { t: 44.6, kind: "huge" },
+];
+const TICKS = [[15.9, 17.2], [20.7, 25.2], [30.5, 32.1], [41.4, 42.8]];
+const RISERS = [2.45, 20.4, 26.85, 44.6];
+window.TIMELINE = { duration: DURATION, hits: HITS, ticks: TICKS, risers: RISERS };
+
+// ---------- math ----------
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, p) => a + (b - a) * p;
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const eOut = (p) => 1 - Math.pow(1 - p, 3);
+const eIn = (p) => p * p * p;
+const eIO = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+const eExpo = (p) => (p >= 1 ? 1 : 1 - Math.pow(2, -10 * p));
+const eBack = (p) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); };
+// in/out envelope of a scene: fade in over `fi`, out over `fo`
+const env = (t, [a, b], fi = 0.35, fo = 0.35) => Math.min(seg(t, a, a + fi), 1 - seg(t, b - fo, b));
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+
+// ---------- data ----------
+const EVENTS = DATA.events.map(([lat, lon, mag, day]) => ({ lat, lon, mag, day }));
+const DAILY = DATA.daily.map(([all, m45]) => ({ all, m45 }));
+const CUM = []; DAILY.reduce((s, d, i) => (CUM[i] = s + d.all), 0);
+const TOTAL = CUM[CUM.length - 1];
+const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const dayLabel = (d) => { const dt = new Date(Date.UTC(2026, 0, 1 + Math.floor(d))); return `${String(dt.getUTCDate()).padStart(2, "0")} ${MONTHS[dt.getUTCMonth()]} 2026`; };
+const LAND = topojson.feature(window.LAND, window.LAND.objects.land);
+const BORDERS = topojson.mesh(window.COUNTRIES, window.COUNTRIES.objects.countries, (a, b) => a !== b);
+const GRAT = d3.geoGraticule10();
+const IMG = {};
+for (const k of ["home", "tokyo", "detail"]) { IMG[k] = new Image(); IMG[k].src = ASSETS[k]; }
+
+const PLACES = {
+  largest: { lat: 5.5994, lon: 125.056 },
+  largest2: { lat: -8.3358, lon: 121.3446 },
+  deepest: { lat: -12.9316, lon: 169.1934 },
+  smallest: { lat: 60.5127, lon: -152.7222 },
+  indonesia: { lat: -2.5, lon: 120 },
+};
+
+// ---------- grain (pre-baked, offset per frame) ----------
+const grain = document.createElement("canvas"); grain.width = grain.height = 512;
+{ const g = grain.getContext("2d"), im = g.createImageData(512, 512), r = rng(7);
+  for (let i = 0; i < im.data.length; i += 4) { const v = r() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; }
+  g.putImageData(im, 0, 0); }
+
+// ---------- text ----------
+function text(str, x, y, o = {}) {
+  const { size = 40, weight = 600, color = C.ink, align = "center", alpha = 1, ls = 0, font = SANS, base = "alphabetic" } = o;
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.font = `${weight} ${size}px ${font}`;
+  ctx.letterSpacing = `${ls}px`;
+  ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = base;
+  ctx.fillText(str, x, y);
+  ctx.restore();
+}
+// per-character reveal: each char slides up and fades in, staggered
+function reveal(str, x, y, p, o = {}) {
+  if (p <= 0) return;
+  const { size = 40, weight = 700, color = C.ink, ls = 0, font = SANS, stagger = 0.6, rise = 0.5, alpha = 1 } = o;
+  ctx.save();
+  ctx.font = `${weight} ${size}px ${font}`;
+  ctx.letterSpacing = `${ls}px`;
+  const widths = [...str].map((ch) => ctx.measureText(ch).width);
+  const total = widths.reduce((a, b) => a + b, 0);
+  let cx = o.align === "left" ? x : x - total / 2;
+  const n = str.length;
+  ctx.fillStyle = color; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+  [...str].forEach((ch, i) => {
+    const local = clamp((p * (1 + stagger) - (i / Math.max(1, n - 1)) * stagger));
+    const e = eOut(local);
+    ctx.globalAlpha = alpha * e;
+    ctx.fillText(ch, cx, y + (1 - e) * size * rise);
+    cx += widths[i];
+  });
+  ctx.restore();
+}
+function kicker(str, y, p, color = C.blue, out = 1) {
+  const e = eOut(p) * out;
+  ctx.save();
+  ctx.globalAlpha = e;
+  ctx.fillStyle = color;
+  ctx.fillRect(CX - 14, y - 46, 28, 4);
+  ctx.restore();
+  text(str, CX, y, { size: 30, weight: 700, color, ls: 10 * e + 2, alpha: e });
+}
+
+// ---------- globe ----------
+// camera keyframes: [t, lon, lat, scale, cy, alpha]
+const CAM = [
+  [20.2, 95, 8, 250, 760, 0],
+  [20.9, 110, 8, 330, 760, 1],
+  [25.3, 200, 12, 350, 760, 1],
+  [26.1, 175, 10, 350, 700, 1],
+  [27.0, 123.2, -1.4, 900, 560, 1],
+  [29.7, 125.2, -1.4, 950, 560, 1],
+  [30.7, PLACES.deepest.lon, PLACES.deepest.lat, 720, 470, 0.5],
+  [33.6, PLACES.deepest.lon + 5, PLACES.deepest.lat, 760, 470, 0.5],
+  [34.7, PLACES.smallest.lon, PLACES.smallest.lat, 1200, 560, 1],
+  [37.0, PLACES.smallest.lon + 6, PLACES.smallest.lat, 1250, 560, 1],
+  [37.6, PLACES.smallest.lon + 10, PLACES.smallest.lat, 700, 1180, 0.22],
+  [41.0, 60, 10, 600, 1200, 0.22],
+  [41.8, PLACES.indonesia.lon, PLACES.indonesia.lat, 640, 1220, 0.4],
+  [44.4, PLACES.indonesia.lon + 10, PLACES.indonesia.lat, 640, 1220, 0.4],
+  [44.9, PLACES.indonesia.lon + 14, PLACES.indonesia.lat, 640, 1220, 0],
+  [45.0, 150, 10, 420, 700, 0],
+  [46.0, 150, 10, 460, 700, 0.3],
+  [48.6, 190, 10, 480, 700, 0.3],
+];
+function camAt(t) {
+  if (window.CAM_FIX) return window.CAM_FIX; // the thumbnail's fixed camera
+  if (t <= CAM[0][0]) return CAM[0].slice(1);
+  for (let i = 0; i < CAM.length - 1; i++) {
+    const a = CAM[i], b = CAM[i + 1];
+    if (t >= a[0] && t <= b[0]) {
+      const p = eIO(seg(t, a[0], b[0]));
+      let dl = b[1] - a[1]; if (dl > 180) dl -= 360; if (dl < -180) dl += 360;
+      return [a[1] + dl * p, lerp(a[2], b[2], p), lerp(a[3], b[3], p), lerp(a[4], b[4], p), lerp(a[5], b[5], p)];
+    }
+  }
+  return CAM[CAM.length - 1].slice(1);
+}
+const proj = d3.geoOrthographic().clipAngle(90).precision(0.4);
+const path = d3.geoPath(proj, ctx);
+const magColor = (m) => (m >= 7 ? C.orange : m >= 6 ? C.blue3 : m >= 5 ? C.blue2 : C.blue);
+
+function drawGlobe(t, showDay) {
+  const [lon, lat, scale, cy, alpha] = camAt(t);
+  if (alpha <= 0.001) return;
+  proj.scale(scale).translate([CX, cy]).rotate([-lon, -lat]);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  // atmosphere glow
+  const glow = ctx.createRadialGradient(CX, cy, scale * 0.92, CX, cy, scale * 1.22);
+  glow.addColorStop(0, "rgba(51,140,237,0.35)"); glow.addColorStop(1, "rgba(51,140,237,0)");
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(CX, cy, scale * 1.22, 0, Math.PI * 2); ctx.fill();
+  // ocean
+  const ocean = ctx.createRadialGradient(CX - scale * 0.35, cy - scale * 0.4, scale * 0.1, CX, cy, scale);
+  ocean.addColorStop(0, "#132033"); ocean.addColorStop(1, "#070b12");
+  ctx.fillStyle = ocean; ctx.beginPath(); path({ type: "Sphere" }); ctx.fill();
+  ctx.strokeStyle = "rgba(120,150,190,0.08)"; ctx.lineWidth = 1; ctx.beginPath(); path(GRAT); ctx.stroke();
+  ctx.fillStyle = C.land; ctx.beginPath(); path(LAND); ctx.fill();
+  ctx.strokeStyle = C.landEdge; ctx.lineWidth = 1; ctx.beginPath(); path(BORDERS); ctx.stroke();
+  // rim light
+  ctx.strokeStyle = "rgba(106,171,241,0.45)"; ctx.lineWidth = 2; ctx.beginPath(); path({ type: "Sphere" }); ctx.stroke();
+
+  // earthquakes
+  const center = [lon, lat];
+  const zoom = scale / 470;
+  const r0 = 1.6 * Math.pow(zoom, 0.55);
+  ctx.globalCompositeOperation = "lighter";
+  for (const e of EVENTS) {
+    if (showDay !== undefined && e.day > showDay) continue;
+    if (d3.geoDistance([e.lon, e.lat], center) > 1.53) continue;
+    const [x, y] = proj([e.lon, e.lat]);
+    let r = r0 * (1 + (e.mag - 4.5) * 0.9), a = e.mag >= 6 ? 0.85 : 0.55;
+    if (showDay !== undefined) {
+      const age = showDay - e.day; // fresh events flash
+      if (age < 5) { const f = 1 - age / 5; r *= 1 + 2.2 * f; a = Math.min(1, a + 0.5 * f); }
+    }
+    ctx.globalAlpha = alpha * a;
+    ctx.fillStyle = magColor(e.mag);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+// a point on the current camera, or null when it is behind the globe
+function screenOf(t, p) {
+  const [lon, lat, scale, cy] = camAt(t);
+  proj.scale(scale).translate([CX, cy]).rotate([-lon, -lat]);
+  if (d3.geoDistance([p.lon, p.lat], [lon, lat]) > 1.5) return null;
+  return proj([p.lon, p.lat]);
+}
+function pulseRings(x, y, t, start, color = C.orange, n = 3, maxR = 170, alpha = 1) {
+  if (alpha <= 0) return;
+  ctx.save(); ctx.globalAlpha = alpha;
+  for (let i = 0; i < n; i++) {
+    const p = ((t - start) * 0.75 + i / n) % 1;
+    if (t < start) break;
+    ctx.save();
+    ctx.globalAlpha *= (1 - p) * 0.9;
+    ctx.strokeStyle = color; ctx.lineWidth = 3 * (1 - p) + 1;
+    ctx.beginPath(); ctx.arc(x, y, 12 + p * maxR, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.save(); ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 30;
+  ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.restore();
+}
+
+// ---------- HUD ----------
+function hud(t) {
+  const a = clamp(seg(t, 3.2, 4.0)) * (1 - seg(t, DURATION - 0.8, DURATION));
+  if (a <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = a * 0.7;
+  ctx.strokeStyle = "rgba(154,163,178,0.5)"; ctx.lineWidth = 2;
+  const m = 40, L = 42;
+  for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) {
+    ctx.beginPath(); ctx.moveTo(x, y + sy * L); ctx.lineTo(x, y); ctx.lineTo(x + sx * L, y); ctx.stroke();
+  }
+  ctx.restore();
+  const [lon, lat] = camAt(t);
+  text(`LAT ${Math.abs(lat).toFixed(2)}°${lat >= 0 ? "N" : "S"}   LON ${Math.abs(((lon + 540) % 360) - 180).toFixed(2)}°${((lon + 540) % 360) - 180 >= 0 ? "E" : "W"}`,
+       72, 96, { size: 21, weight: 400, font: MONO, color: C.ink3, align: "left", alpha: a });
+  text("USGS · 2026 · M4.5+", W - 72, 96, { size: 21, weight: 400, font: MONO, color: C.ink3, align: "right", alpha: a });
+  // progress bar
+  ctx.save(); ctx.globalAlpha = a * 0.8;
+  ctx.fillStyle = "rgba(154,163,178,0.18)"; ctx.fillRect(72, H - 72, W - 144, 3);
+  ctx.fillStyle = C.blue; ctx.fillRect(72, H - 72, (W - 144) * (t / DURATION), 3);
+  ctx.restore();
+  ctx.save(); ctx.globalAlpha = a * (0.5 + 0.5 * Math.sin(t * 6));
+  ctx.fillStyle = "#e5484d"; ctx.beginPath(); ctx.arc(80, H - 100, 7, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  text("LIVE DATA", 98, H - 92, { size: 22, weight: 600, font: MONO, color: C.ink2, align: "left", alpha: a });
+}
+
+// ---------- seismograph line ----------
+function seismo(t, y, p, amp, alpha, seed = 3) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = C.blue; ctx.lineWidth = 3; ctx.shadowColor = C.blue; ctx.shadowBlur = 18;
+  ctx.beginPath();
+  const x1 = W * p;
+  for (let x = 0; x <= x1; x += 3) {
+    const u = x / W;
+    const burst = Math.exp(-Math.pow((u - 0.5) / 0.08, 2));
+    const v = Math.sin(x * 0.09 + seed) * 0.6 + Math.sin(x * 0.23 + t * 7) * 0.4 + Math.sin(x * 0.51 + seed * 2) * 0.3;
+    const yy = y + v * amp * (0.08 + burst * 1.0);
+    x === 0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+  }
+  ctx.stroke();
+  if (p < 1) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x1, y, 5, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+
+// ---------- scenes ----------
+function sIntro(t) {
+  const out = 1 - seg(t, T.intro[1] - 0.4, T.intro[1]);
+  seismo(t, 660, eIO(seg(t, 0.2, 2.2)), 200 * (0.3 + seg(t, 1.6, 2.4) * 0.7), out);
+  reveal("EVERY EARTHQUAKE", CX, 440, seg(t, 0.6, 1.5), { size: 74, weight: 800, ls: 6, alpha: out });
+  reveal("USGS RECORDED.", CX, 525, seg(t, 1.0, 1.8), { size: 74, weight: 800, ls: 6, alpha: out });
+  const yr = eBack(seg(t, 2.45, 2.85));
+  if (t > 2.45) {
+    text("2026", CX, 940, { size: 210 * (0.85 + 0.15 * yr), weight: 800, color: C.blue, ls: 8, alpha: out * clamp(yr) });
+    text("ONE YEAR. ONE PIPELINE.", CX, 1010, { size: 30, weight: 600, color: C.ink2, ls: 8, alpha: out * seg(t, 2.7, 3.1) });
+  }
+}
+
+function frameImage(img, x, y, w, h, alpha, glow = true) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (glow) { ctx.shadowColor = "rgba(51,140,237,0.55)"; ctx.shadowBlur = 60; }
+  ctx.fillStyle = "#0b0f16"; ctx.beginPath(); ctx.roundRect(x - 10, y - 10, w + 20, h + 20, 26); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 18); ctx.clip();
+  ctx.drawImage(img, x, y, w, h);
+  ctx.restore();
+  ctx.save(); ctx.globalAlpha = alpha * 0.6; ctx.strokeStyle = "rgba(154,163,178,0.35)"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(x - 10, y - 10, w + 20, h + 20, 26); ctx.stroke(); ctx.restore();
+}
+function cropPanel(img, sx, sy, sw, sh, x, y, w, alpha) {
+  const h = (w * sh) / sw;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 50;
+  ctx.fillStyle = "#0b0f16"; ctx.beginPath(); ctx.roundRect(x - 8, y - 8, w + 16, h + 16, 24); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 16); ctx.clip();
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+  ctx.restore();
+  ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = C.orange; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(x - 8, y - 8, w + 16, h + 16, 24); ctx.stroke(); ctx.restore();
+  return h;
+}
+
+function sProduct(t) {
+  const [a, b] = T.product;
+  const e = env(t, T.product, 0.35, 0.45);
+  if (e <= 0) return;
+  kicker("THE DASHBOARD", 178, seg(t, a + 0.1, a + 0.7), C.blue, e);
+  // beat 1: the whole dashboard, slow push-in
+  const a1 = 1 - seg(t, 6.3, 6.7);
+  const z = lerp(1, 1.07, seg(t, a, 6.7));
+  const w = 980 * z, h = (w * 950) / 1600;
+  frameImage(IMG.home, CX - w / 2, 545 - h / 2, w, h, e * a1 * eOut(seg(t, a + 0.1, a + 0.7)));
+  reveal("Search any city.", CX, 1000, seg(t, a + 0.6, a + 1.2), { size: 62, weight: 800, alpha: e * a1 });
+  reveal("Screen any radius.", CX, 1085, seg(t, a + 1.0, a + 1.6), { size: 62, weight: 800, color: C.blue2, alpha: e * a1 });
+  // beat 2: Tokyo, the screening card cropped from the real screenshot
+  const a2 = seg(t, 6.5, 6.9);
+  if (a2 > 0) {
+    const zz = lerp(1.0, 1.05, seg(t, 6.5, b));
+    const w2 = 980 * zz, h2 = (w2 * 950) / 1600;
+    frameImage(IMG.tokyo, CX - w2 / 2, 240, w2, h2, e * a2 * 0.3, false);
+    cropPanel(IMG.tokyo, 1236, 100, 330, 340, 575, 360, 410, e * eBack(seg(t, 6.7, 7.2)));
+    text("TOKYO · 300 KM", 300, 520, { size: 28, weight: 700, color: C.ink2, ls: 6, alpha: e * seg(t, 6.9, 7.3) });
+    text("79", 300, 700, { size: 190, weight: 800, color: C.orange, alpha: e * eBack(seg(t, 7.0, 7.4)) });
+    text("M4.5+ earthquakes in 2026", 300, 760, { size: 28, weight: 500, color: C.ink2, alpha: e * seg(t, 7.2, 7.6) });
+    reveal("Click a dot. Get the story.", CX, 1000, seg(t, 7.4, 8.0), { size: 54, weight: 800, alpha: e });
+    text("same SQL as the dbt analysis, run live", CX, 1070, { size: 30, weight: 500, color: C.blue2, alpha: e * seg(t, 7.9, 8.3) });
+  }
+}
+
+function sPipeline(t) {
+  const [a, b] = T.pipeline;
+  const e = env(t, T.pipeline, 0.35, 0.4);
+  if (e <= 0) return;
+  kicker("HOW IT'S BUILT", 178, seg(t, a + 0.1, a + 0.7), C.blue, e);
+  const nodes = [
+    ["EXTRACT", "Python + requests · USGS API · 52 weekly windows"],
+    ["BRONZE", "raw GeoJSON, untouched · 198 MB"],
+    ["SILVER", "pandas → validated, typed Parquet · 8.2 MB"],
+    ["GOLD", "dbt + DuckDB · incremental fact · tested"],
+    ["SERVE", "Streamlit + WebGL globe · deployed live"],
+  ];
+  const y0 = 215, step = 168, bx = 110, bw2 = W - 220, bh = 128;
+  const flow = seg(t, a + 0.5, b - 1.4) * (nodes.length - 1);
+  ctx.save(); ctx.globalAlpha = e;
+  ctx.fillStyle = "rgba(154,163,178,0.18)"; ctx.fillRect(CX - 2, y0 + bh, 4, step * (nodes.length - 1) - bh);
+  const fy = y0 + bh / 2 + flow * step;
+  const lg = ctx.createLinearGradient(0, y0, 0, fy);
+  lg.addColorStop(0, "rgba(51,140,237,0.2)"); lg.addColorStop(1, C.blue);
+  ctx.fillStyle = lg; ctx.fillRect(CX - 2, y0 + bh / 2, 4, fy - (y0 + bh / 2));
+  ctx.restore();
+  nodes.forEach(([title, sub], i) => {
+    const y = y0 + i * step;
+    const ap = clamp(eBack(seg(t, a + 0.2 + i * 0.12, a + 0.7 + i * 0.12)));
+    const lit = clamp(flow - i + 1);
+    const on = flow >= i - 0.02;
+    const sx = (1 - ap) * 60;
+    ctx.save();
+    ctx.globalAlpha = e * ap;
+    ctx.translate(sx, 0);
+    ctx.fillStyle = on ? "#0f2542" : "#11161f";
+    ctx.strokeStyle = on ? C.blue : "rgba(154,163,178,0.25)"; ctx.lineWidth = 2;
+    if (on) { ctx.shadowColor = C.blue; ctx.shadowBlur = 30 * lit; }
+    ctx.beginPath(); ctx.roundRect(bx, y, bw2, bh, 22); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    text(`0${i + 1}`, bx + 38 + sx, y + 56, { size: 24, weight: 500, font: MONO, color: on ? C.blue2 : C.ink3, align: "left", alpha: e * ap });
+    text(title, bx + 104 + sx, y + 60, { size: 42, weight: 800, align: "left", ls: 3, alpha: e * ap });
+    text(sub, bx + 104 + sx, y + 102, { size: 27, weight: 500, color: C.ink2, align: "left", alpha: e * ap });
+  });
+  const fp = seg(t, b - 1.5, b - 1.0);
+  text("Medallion architecture: bronze → silver → gold", CX, 1140, { size: 32, weight: 700, alpha: e * fp });
+  text("each layer rebuildable from the one before", CX, 1182, { size: 28, weight: 500, color: C.ink2, alpha: e * fp });
+}
+
+function sStack(t) {
+  const [a, b] = T.stack;
+  const e = env(t, T.stack, 0.35, 0.4);
+  if (e <= 0) return;
+  kicker("THE STACK", 178, seg(t, a + 0.1, a + 0.7), C.blue, e);
+  const tiles = [
+    ["Python", "extract · backfill · transform"],
+    ["pandas + Parquet", "the silver layer"],
+    ["dbt", "models · tests · incremental"],
+    ["DuckDB", "the gold warehouse"],
+    ["Streamlit", "app + custom component"],
+    ["globe.gl · WebGL", "the interactive 3D globe"],
+    ["pytest", "56 tests + dbt data tests"],
+    ["GitHub + Streamlit Cloud", "PRs · live deploy"],
+  ];
+  const cw = 440, ch = 168, gx = 50, gy = 215, gap = 20;
+  tiles.forEach(([name, sub], i) => {
+    const col = i % 2, row = Math.floor(i / 2);
+    const x = CX - cw - gap / 2 + col * (cw + gap), y = gy + row * (ch + gap);
+    const ap = clamp(eBack(seg(t, a + 0.3 + i * 0.16, a + 0.75 + i * 0.16)));
+    const hl = i % 2 === 0 && row % 2 === 0 || i % 2 === 1 && row % 2 === 1;
+    ctx.save();
+    ctx.globalAlpha = e * ap;
+    ctx.translate(x + cw / 2, y + ch / 2); ctx.scale(0.85 + 0.15 * ap, 0.85 + 0.15 * ap); ctx.translate(-(x + cw / 2), -(y + ch / 2));
+    ctx.fillStyle = "#101722"; ctx.strokeStyle = hl ? "rgba(51,140,237,0.7)" : "rgba(154,163,178,0.25)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(x, y, cw, ch, 22); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = C.blue; ctx.fillRect(x + 32, y + 40, 26, 4);
+    ctx.restore();
+    text(name, x + 32, y + 98, { size: name.length > 18 ? 30 : 40, weight: 800, align: "left", alpha: e * ap });
+    text(sub, x + 32, y + 138, { size: 25, weight: 500, color: C.ink2, align: "left", alpha: e * ap });
+  });
+  text("built, tested and shipped end to end", CX, 1140, { size: 32, weight: 700, color: C.blue2, alpha: e * seg(t, b - 1.4, b - 0.9) });
+}
+
+function sYear(t) {
+  const e = env(t, T.year, 0.4, 0.5);
+  if (e <= 0) return;
+  const p = seg(t, YEAR_SWEEP[0], YEAR_SWEEP[1]);
+  const day = p * 363.999;
+  const di = Math.floor(day);
+  const count = p === 0 ? 0 : lerp(di > 0 ? CUM[di - 1] : 0, CUM[di], day - di);
+  kicker("RECORDED IN 2026", 178, seg(t, T.year[0] + 0.2, T.year[0] + 0.8), C.blue, e);
+  text(fmt(count), CX, 300, { size: 120, weight: 800, alpha: e, ls: 2 });
+  text("EARTHQUAKES", CX, 352, { size: 32, weight: 700, color: C.ink2, ls: 14, alpha: e });
+  text(dayLabel(day), CX, 1140, { size: 32, weight: 600, font: MONO, color: C.blue2, ls: 4, alpha: e });
+  text("≈ 377 a day  ·  one every 4 minutes", CX, 1188, { size: 30, weight: 500, color: C.ink2, alpha: e * eOut(seg(t, YEAR_SWEEP[1] - 0.8, YEAR_SWEEP[1])) });
+}
+
+function sLargest(t) {
+  const [a] = T.largest;
+  const e = env(t, T.largest, 0.3, 0.4);
+  if (e <= 0) return;
+  const hit = a + 1.05;
+  const s = screenOf(t, PLACES.largest);
+  if (s && t > hit) pulseRings(s[0], s[1], t, hit, C.orange, 3, 200, e);
+  const s2 = screenOf(t, PLACES.largest2);
+  if (s2 && t > hit + 0.3) pulseRings(s2[0], s2[1], t, hit + 0.3, C.orange, 3, 200, e);
+  kicker("THE LARGEST · A TIE", 178, seg(t, a + 0.2, a + 0.8), C.orange, e);
+  const m = eBack(seg(t, hit, hit + 0.5));
+  if (t > hit) text("M7.8 ×2", CX, 960, { size: 170 * (0.8 + 0.2 * m), weight: 800, color: C.orange, alpha: e * clamp(m), ls: 4 });
+  reveal("Kablalan, Philippines  ·  07 Jun", CX, 1040, seg(t, hit + 0.45, hit + 1.15), { size: 36, weight: 600, alpha: e });
+  reveal("Ende, Indonesia  ·  14 Aug", CX, 1092, seg(t, hit + 0.75, hit + 1.45), { size: 36, weight: 600, alpha: e });
+  text("15 earthquakes reached M7+ this year", CX, 1165, { size: 29, weight: 500, color: C.ink2, alpha: e * seg(t, hit + 1.55, hit + 2.05) });
+}
+
+function sDeepest(t) {
+  const [a] = T.deepest;
+  const e = env(t, T.deepest, 0.35, 0.4);
+  if (e <= 0) return;
+  kicker("THE DEEPEST", 178, seg(t, a + 0.1, a + 0.7), C.blue, e);
+  const s = screenOf(t, PLACES.deepest);
+  if (s) pulseRings(s[0], s[1], t, a + 0.4, C.blue2, 2, 110, e);
+  const gx = CX - 120, gy0 = 600, gh = 400;
+  const p = eExpo(seg(t, a + 0.5, a + 2.15));
+  ctx.save();
+  ctx.globalAlpha = e;
+  ctx.fillStyle = "rgba(154,163,178,0.15)"; ctx.fillRect(gx - 3, gy0, 6, gh);
+  const grad = ctx.createLinearGradient(0, gy0, 0, gy0 + gh);
+  grad.addColorStop(0, C.blue3); grad.addColorStop(1, C.deep);
+  ctx.fillStyle = grad; ctx.fillRect(gx - 3, gy0, 6, gh * p * (683.6 / 700));
+  for (let k = 0; k <= 7; k++) {
+    const y = gy0 + (gh * k * 100) / 700;
+    ctx.fillStyle = "rgba(154,163,178,0.45)"; ctx.fillRect(gx - 22, y, 16, 2);
+    text(`${k * 100}`, gx - 34, y + 8, { size: 20, weight: 400, font: MONO, color: C.ink3, align: "right", alpha: e });
+  }
+  const yk = gy0 + gh * p * (683.6 / 700);
+  ctx.fillStyle = C.blue3; ctx.shadowColor = C.blue; ctx.shadowBlur = 24;
+  ctx.beginPath(); ctx.arc(gx, yk, 11, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  text(`${(683.6 * p).toFixed(1)} km`, gx + 40, yk + 20, { size: 64, weight: 800, align: "left", alpha: e });
+  text("BELOW THE SURFACE", gx + 42, yk + 58, { size: 22, weight: 600, color: C.ink2, align: "left", ls: 5, alpha: e });
+  text("206 km ENE of Sola, Vanuatu  ·  M4.0", CX, 1125, { size: 32, weight: 600, alpha: e * seg(t, a + 2.1, a + 2.6) });
+  text("77× the height of Everest, straight down", CX, 1178, { size: 29, weight: 500, color: C.blue2, alpha: e * seg(t, a + 2.5, a + 3.0) });
+}
+
+function sSmallest(t) {
+  const [a] = T.smallest;
+  const e = env(t, T.smallest, 0.3, 0.4);
+  if (e <= 0) return;
+  kicker("THE SMALLEST", 178, seg(t, a + 0.1, a + 0.7), C.blue, e);
+  const s = screenOf(t, PLACES.smallest);
+  if (s) pulseRings(s[0], s[1], t, a + 0.8, C.blue3, 2, 90, e);
+  const m = eBack(seg(t, a + 0.9, a + 1.4));
+  if (t > a + 0.9) text("M−1.9", CX, 1010, { size: 180 * (0.8 + 0.2 * m), weight: 800, color: C.blue3, alpha: e * clamp(m) });
+  reveal("77 km W of Salamatof, Alaska", CX, 1085, seg(t, a + 1.3, a + 2.0), { size: 38, weight: 600, alpha: e });
+  text("Too small to feel. Still recorded.", CX, 1135, { size: 32, weight: 500, color: C.ink2, alpha: e * seg(t, a + 1.9, a + 2.3) });
+  text("5,646 earthquakes this year were below zero", CX, 1185, { size: 29, weight: 500, color: C.blue2, alpha: e * seg(t, a + 2.3, a + 2.7) });
+}
+
+function sBusiest(t) {
+  const [a] = T.busiest;
+  const e = env(t, T.busiest, 0.35, 0.4);
+  if (e <= 0) return;
+  kicker("THE BUSIEST DAY", 178, seg(t, a + 0.1, a + 0.7), C.blue, e);
+  const x0 = 90, x1 = W - 90, yb = 720, hMax = 420;
+  const bw = (x1 - x0) / DAILY.length;
+  const p = eIO(seg(t, a + 0.3, a + 1.9));
+  const hi = 129; // 10 May
+  const hit = a + 2.15;
+  ctx.save();
+  ctx.globalAlpha = e;
+  for (let i = 0; i < DAILY.length; i++) {
+    const local = clamp(p * 1.25 - (i / DAILY.length) * 0.25);
+    const h = (DAILY[i].all / 844) * hMax * eOut(local);
+    ctx.fillStyle = i === hi && t > hit ? C.orange : "rgba(51,140,237,0.75)";
+    ctx.fillRect(x0 + i * bw, yb - h, Math.max(1, bw - 0.6), h);
+  }
+  ctx.fillStyle = "rgba(154,163,178,0.35)"; ctx.fillRect(x0, yb + 2, x1 - x0, 2);
+  ["JAN", "APR", "JUL", "OCT"].forEach((mo, k) => text(mo, x0 + (k * 91 + 3) * bw, yb + 38, { size: 22, weight: 400, font: MONO, color: C.ink3, align: "left", alpha: e }));
+  if (t > hit) {
+    const hx = x0 + hi * bw + bw / 2, hy = yb - hMax;
+    const q = eBack(seg(t, hit, hit + 0.4));
+    ctx.strokeStyle = C.orange; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.moveTo(hx, hy - 10); ctx.lineTo(hx, hy - 70 * clamp(q)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = C.orange; ctx.shadowColor = C.orange; ctx.shadowBlur = 26;
+    ctx.beginPath(); ctx.arc(hx, hy - 4, 8, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+  const q = eBack(seg(t, hit, hit + 0.45));
+  if (t > hit) text("844", CX, 970, { size: 190 * (0.8 + 0.2 * q), weight: 800, color: C.orange, alpha: e * clamp(q) });
+  text("EARTHQUAKES IN ONE DAY", CX, 1040, { size: 30, weight: 700, color: C.ink2, ls: 8, alpha: e * seg(t, hit + 0.25, hit + 0.65) });
+  text("10 MAY 2026  ·  biggest: 19 km ENE of Cañete, Chile", CX, 1100, { size: 28, weight: 500, color: C.ink2, alpha: e * seg(t, hit + 0.45, hit + 0.85) });
+}
+
+function sRegions(t) {
+  const [a] = T.regions;
+  const e = env(t, T.regions, 0.35, 0.4);
+  if (e <= 0) return;
+  kicker("MOST ACTIVE", 178, seg(t, a + 0.1, a + 0.7), C.blue, e);
+  text("M4.5+ earthquakes by region", CX, 225, { size: 30, weight: 500, color: C.ink2, alpha: e * seg(t, a + 0.3, a + 0.7) });
+  const rows = DATA.regions, max = rows[0][1];
+  rows.forEach(([name, n], i) => {
+    const y = 350 + i * 140;
+    const appear = e * seg(t, a + 0.3 + i * 0.18, a + 0.7 + i * 0.18);
+    const p = eExpo(seg(t, a + 0.4 + i * 0.18, a + 1.8 + i * 0.18));
+    const top = i === 0;
+    text(`0${i + 1}`, 110, y, { size: 26, weight: 500, font: MONO, color: C.ink3, align: "left", alpha: appear });
+    text(name, 170, y, { size: top ? 46 : 40, weight: 700, align: "left", alpha: appear });
+    text(fmt(n * p), W - 110, y, { size: top ? 46 : 40, weight: 800, align: "right", color: top ? C.orange : C.ink, alpha: appear });
+    ctx.save(); ctx.globalAlpha = e;
+    ctx.fillStyle = "rgba(154,163,178,0.14)"; ctx.fillRect(170, y + 26, W - 280, 10);
+    ctx.fillStyle = top ? C.orange : C.blue;
+    ctx.fillRect(170, y + 26, (W - 280) * (n / max) * p, 10);
+    ctx.restore();
+  });
+}
+
+function sEnd(t) {
+  const [a] = T.end;
+  const e = seg(t, a, a + 0.5) * (1 - seg(t, DURATION - 0.6, DURATION));
+  if (e <= 0) return;
+  ctx.save(); ctx.globalAlpha = e;
+  const sc = ctx.createRadialGradient(CX, 900, 40, CX, 900, 520);
+  sc.addColorStop(0, "rgba(5,7,11,0.92)"); sc.addColorStop(1, "rgba(5,7,11,0)");
+  ctx.fillStyle = sc; ctx.fillRect(0, 500, W, 850); ctx.restore();
+  seismo(t, 700, eIO(seg(t, a, a + 1.4)), 60, e * 0.8, 9);
+  const m = eBack(seg(t, a + 0.05, a + 0.6));
+  ctx.save(); ctx.globalAlpha = e * clamp(m);
+  ctx.translate(CX, 250); ctx.scale(0.8 + 0.2 * m, 0.8 + 0.2 * m);
+  ctx.fillStyle = C.blue; ctx.beginPath(); ctx.roundRect(-52, -52, 104, 104, 24); ctx.fill();
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 7; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(-32, 0); ctx.lineTo(-15, 0); ctx.lineTo(-6, -22); ctx.lineTo(6, 22); ctx.lineTo(15, 0); ctx.lineTo(32, 0); ctx.stroke();
+  ctx.restore();
+  reveal("SEISMIC ACTIVITY", CX, 430, seg(t, a + 0.3, a + 1.0), { size: 80, weight: 800, ls: 6, alpha: e });
+  reveal("2026", CX, 550, seg(t, a + 0.6, a + 1.2), { size: 116, weight: 800, color: C.blue, ls: 10, alpha: e });
+  text("An end-to-end data pipeline,", CX, 860, { size: 36, weight: 500, color: C.ink2, alpha: e * seg(t, a + 1.2, a + 1.6) });
+  text("from raw API to a 3D globe.", CX, 910, { size: 36, weight: 500, color: C.ink2, alpha: e * seg(t, a + 1.3, a + 1.7) });
+  const lp = eBack(seg(t, a + 1.6, a + 2.1));
+  ctx.save(); ctx.globalAlpha = e * clamp(lp);
+  ctx.fillStyle = "rgba(51,140,237,0.16)"; ctx.strokeStyle = C.blue; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(CX - 400, 970, 800, 92, 46); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  text("usgs-dashboard-2026.streamlit.app", CX, 1029, { size: 38, weight: 700, alpha: e * clamp(lp) });
+  text("TRY IT LIVE  ↗", CX, 1125, { size: 28, weight: 700, color: C.orange, ls: 8, alpha: e * seg(t, a + 2.0, a + 2.4) });
+  text("Data: USGS earthquake catalog · 01 Jan – 30 Dec 2026", CX, 1180, { size: 22, weight: 500, font: MONO, color: C.ink3, alpha: e * seg(t, a + 2.2, a + 2.6) });
+}
+
+// ---------- frame ----------
+function shake(t) {
+  let dx = 0, dy = 0;
+  for (const h of HITS) {
+    const k = h.kind === "huge" ? 16 : h.kind === "big" ? 10 : h.kind === "mid" ? 5 : 2;
+    const age = t - h.t;
+    if (age >= 0 && age < 0.45) {
+      const d = Math.exp(-age * 9) * k;
+      dx += Math.sin(age * 90 + h.t) * d; dy += Math.cos(age * 77 + h.t * 3) * d;
+    }
+  }
+  return [dx, dy];
+}
+function flash(t) {
+  let f = 0;
+  for (const h of HITS) {
+    if (h.kind !== "huge" && h.kind !== "big") continue;
+    const age = t - h.t;
+    if (age >= 0 && age < 0.25) f = Math.max(f, (1 - age / 0.25) * (h.kind === "huge" ? 0.22 : 0.1));
+  }
+  return f;
+}
+
+window.render = function (t) {
+  ctx.save();
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  // backdrop: soft blue haze
+  const bgG = ctx.createRadialGradient(CX, H * 0.45, 50, CX, H * 0.45, H * 0.75);
+  bgG.addColorStop(0, "rgba(23,87,172,0.18)"); bgG.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = bgG; ctx.fillRect(0, 0, W, H);
+
+  const [dx, dy] = shake(t);
+  ctx.translate(dx, dy);
+  const yearDay = t < T.year[1] ? seg(t, YEAR_SWEEP[0], YEAR_SWEEP[1]) * 363.999 : undefined;
+  drawGlobe(t, yearDay);
+  // legibility scrims behind text over the globe
+  if (t > T.largest[0] && t < T.busiest[0] + 0.4) {
+    const sg = ctx.createLinearGradient(0, H * 0.62, 0, H);
+    sg.addColorStop(0, "rgba(5,7,11,0)"); sg.addColorStop(0.35, "rgba(5,7,11,0.85)"); sg.addColorStop(1, "rgba(5,7,11,0.95)");
+    ctx.fillStyle = sg; ctx.fillRect(-20, H * 0.62, W + 40, H * 0.4);
+  }
+  sIntro(t); sProduct(t); sPipeline(t); sStack(t); sYear(t); sLargest(t);
+  sDeepest(t); sSmallest(t); sBusiest(t); sRegions(t); sEnd(t);
+  ctx.restore();
+
+  hud(t);
+  // flash on hits
+  const f = flash(t);
+  if (f > 0) { ctx.fillStyle = `rgba(200,225,255,${f})`; ctx.fillRect(0, 0, W, H); }
+  // vignette
+  const v = ctx.createRadialGradient(CX, H / 2, H * 0.35, CX, H / 2, H * 0.75);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.6)");
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  // film grain
+  ctx.save(); ctx.globalAlpha = 0.045; ctx.globalCompositeOperation = "overlay";
+  const ox = Math.floor((t * 997) % 512), oy = Math.floor((t * 613) % 512);
+  for (let x = -ox; x < W; x += 512) for (let y = -oy; y < H; y += 512) ctx.drawImage(grain, x, y);
+  ctx.restore();
+  // fade from / to black
+  const fade = Math.max(1 - seg(t, 0, 0.3), seg(t, DURATION - 0.6, DURATION));
+  if (fade > 0) { ctx.fillStyle = `rgba(0,0,0,${fade})`; ctx.fillRect(0, 0, W, H); }
+};
+
+// ---------- thumbnail: one still designed as the post's cover ----------
+window.renderThumb = function () {
+  window.CAM_FIX = [128, 2, 470, 790, 1];
+  ctx.save();
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  const bgG = ctx.createRadialGradient(CX, 790, 50, CX, 790, 900);
+  bgG.addColorStop(0, "rgba(23,87,172,0.28)"); bgG.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = bgG; ctx.fillRect(0, 0, W, H);
+  drawGlobe(0);
+  // the two M7.8, frozen mid-pulse
+  for (const pl of [PLACES.largest, PLACES.largest2]) {
+    const s = screenOf(0, pl);
+    if (s) pulseRings(s[0], s[1], 0.6, 0, C.orange, 3, 120, 1);
+  }
+  const s1 = screenOf(0, PLACES.largest);
+  if (s1) {
+    ctx.save(); ctx.fillStyle = C.orange; ctx.beginPath(); ctx.roundRect(s1[0] + 26, s1[1] - 70, 196, 64, 32); ctx.fill(); ctx.restore();
+    text("M7.8 ×2", s1[0] + 124, s1[1] - 26, { size: 34, weight: 800, color: "#fff" });
+  }
+  // top scrim for the headline
+  const sg = ctx.createLinearGradient(0, 120, 0, 560);
+  sg.addColorStop(0, "rgba(5,7,11,0.95)"); sg.addColorStop(1, "rgba(5,7,11,0)");
+  ctx.fillStyle = sg; ctx.fillRect(0, 0, W, 560);
+  const bg2 = ctx.createLinearGradient(0, 1000, 0, 1350);
+  bg2.addColorStop(0, "rgba(5,7,11,0)"); bg2.addColorStop(0.45, "rgba(5,7,11,0.92)"); bg2.addColorStop(1, "rgba(5,7,11,1)");
+  ctx.fillStyle = bg2; ctx.fillRect(0, 1000, W, 350);
+  kicker("DATA ENGINEERING PROJECT", 190, 1, C.blue, 1);
+  text("137,290", CX, 345, { size: 168, weight: 800, ls: 2 });
+  text("EARTHQUAKES · ONE PIPELINE", CX, 410, { size: 38, weight: 800, color: C.blue2, ls: 8 });
+  // stack pill
+  ctx.save();
+  ctx.fillStyle = "rgba(15,37,66,0.92)"; ctx.strokeStyle = C.blue; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(CX - 450, 1090, 900, 88, 44); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  text("USGS API  →  dbt + DuckDB  →  3D globe", CX, 1147, { size: 36, weight: 700 });
+  text("2026 · LIVE DASHBOARD", CX, 1205, { size: 24, weight: 600, font: MONO, color: C.ink2, ls: 4 });
+  ctx.restore();
+  // vignette + grain, as in the video
+  const v = ctx.createRadialGradient(CX, H / 2, H * 0.35, CX, H / 2, H * 0.75);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.55)");
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.globalAlpha = 0.04; ctx.globalCompositeOperation = "overlay";
+  for (let x = 0; x < W; x += 512) for (let y = 0; y < H; y += 512) ctx.drawImage(grain, x, y);
+  ctx.restore();
+  window.CAM_FIX = null;
+};
+
+window.ready = Promise.all(Object.values(IMG).map((im) => im.decode())).then(() => document.fonts.ready).then(() => true);
+
+// preview in a browser: ?t=12 shows that frame; no query plays it in real time
+const qs = new URLSearchParams(location.search);
+if (qs.has("thumb")) { window.ready.then(() => renderThumb()); }
+else if (qs.has("t")) { window.ready.then(() => render(Number(qs.get("t")))); }
+else if (!qs.has("render")) {
+  window.ready.then(() => { const t0 = performance.now(); const loop = () => { render(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(loop); }; loop(); });
+}
+</script>
+</body>
+</html>

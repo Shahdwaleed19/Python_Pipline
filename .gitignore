@@ -14,3 +14,6 @@ dbt_internal_packages/
 
 # the one database that IS committed: the dashboard's deploy snapshot
 !deploy/earthquakes.duckdb
+
+# promo video: intermediate render output (render.py regenerates it)
+promo/build/
