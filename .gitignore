@@ -11,3 +11,6 @@ logs/
 *.duckdb.wal
 data/
 dbt_internal_packages/
+
+# the one database that IS committed: the dashboard's deploy snapshot
+!deploy/earthquakes.duckdb

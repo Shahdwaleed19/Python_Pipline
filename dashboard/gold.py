@@ -10,6 +10,10 @@ instead of a second copy of its SQL: it is compiled once with DuckDB variables
 (getvariable('lat'), ...) in place of the numbers, and the dashboard sets those
 variables before running it. One source of truth for the box, the 180-degree
 rule and the covered-days rate.
+
+Online (no data/ folder) the dashboard reads the committed snapshot in deploy/
+instead: the gold tables and the screening SQL already compiled. Rebuild it
+with dashboard/snapshot.py.
 """
 
 import json
@@ -21,7 +25,12 @@ import duckdb
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-DB_PATH = ROOT / "data" / "gold" / "earthquakes.duckdb"
+LOCAL_DB_PATH = ROOT / "data" / "gold" / "earthquakes.duckdb"
+SNAPSHOT_DB_PATH = ROOT / "deploy" / "earthquakes.duckdb"
+SNAPSHOT_SQL_PATH = ROOT / "deploy" / "risk_screening.sql"
+# the live dbt build when it exists (local), else the committed snapshot (online)
+USING_SNAPSHOT = not LOCAL_DB_PATH.exists()
+DB_PATH = SNAPSHOT_DB_PATH if USING_SNAPSHOT else LOCAL_DB_PATH
 DBT_DIR = ROOT / "earthquake_dbt"
 SCREENING_SOURCE = DBT_DIR / "analyses" / "risk_screening.sql"
 SCREENING_TARGET = "target_dashboard"
@@ -280,7 +289,13 @@ def compile_screening(dbt_dir: Path = DBT_DIR) -> Path:
 
 
 def screening_sql() -> str:
-    """The compiled screening SQL; recompiled when the dbt analysis is newer."""
+    """The compiled screening SQL; recompiled when the dbt analysis is newer.
+
+    With the snapshot there is no dbt build to compile against, so the SQL
+    compiled with it is used as is.
+    """
+    if USING_SNAPSHOT:
+        return SNAPSHOT_SQL_PATH.read_text(encoding="utf-8")
     if (
         not SCREENING_COMPILED.exists()
         or SCREENING_COMPILED.stat().st_mtime < SCREENING_SOURCE.stat().st_mtime
