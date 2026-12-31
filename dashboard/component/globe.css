@@ -322,6 +322,9 @@
   #sg {
     height: auto; min-height: 0; overflow: visible; display: flex; flex-direction: column; gap: 10px;
     padding: 10px; border-radius: 14px;
+    /* A screening card grows when its results arrive. Scroll anchoring would
+       then push the page down by the same amount and hide the card's top. */
+    overflow-anchor: none;
   }
   #sg .sg-topbar { position: static; height: auto; grid-template-columns: 1fr; gap: 10px; order: 0; }
   #sg .sg-search { width: 100%; }
