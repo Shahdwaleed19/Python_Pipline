@@ -96,3 +96,18 @@ def test_snapshot_matches_the_local_build():
     assert (snap["n"], snap["latest"]) == (local["n"], local["latest"]), (
         "deploy snapshot is out of date: run dashboard/snapshot.py and commit deploy/"
     )
+
+
+def test_largest_lists_every_tied_earthquake(tmp_path):
+    path = tmp_path / "tie.duckdb"
+    with duckdb.connect(str(path)) as con:
+        con.execute("""
+            create table fct_earthquakes as
+            select * from (values
+                ('a', 7.8, 'Place A', date '2026-06-07', timestamp '2026-06-07 23:37:00'),
+                ('b', 7.8, 'Place B', date '2026-08-14', timestamp '2026-08-14 21:58:00'),
+                ('c', 7.7, 'Place C', date '2026-10-09', timestamp '2026-10-09 17:56:00')
+            ) t(earthquake_id, magnitude, place, event_date, event_time)
+        """)
+    tied = gold.largest_earthquakes_tied(db_path=path)
+    assert list(tied["id"]) == ["a", "b"]
