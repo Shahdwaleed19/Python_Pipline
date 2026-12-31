@@ -1,0 +1,103 @@
+# =====================================================================
+# LAB 1 - docs and tests for stg_earthquakes
+#
+# Goal: describe the model and protect it with tests.
+#
+# Steps
+#   1. Write a description for the model and for every column.
+#   2. Add `not_null` to the required columns:
+#        earthquake_id, event_time, updated_at, magnitude,
+#        latitude, longitude
+#   3. Add `accepted_values` to `status`. Look at the real values first:
+#        dbt show --profiles-dir . --inline "select status, count(*) from {{ ref('stg_earthquakes') }} group by 1"
+#   4. Do NOT add `unique` to earthquake_id here. Staging reads every
+#      silver file, so duplicates are allowed. `unique` belongs in Lab 2.
+#
+# Syntax for a column test:
+#   columns:
+#     - name: some_column
+#       description: "..."
+#       data_tests:
+#         - not_null
+#
+# Done when: dbt build --select stg_earthquakes --profiles-dir .  passes.
+# =====================================================================
+version: 2
+
+models:
+  - name: stg_earthquakes
+    description: >
+      USGS earthquakes from the silver Parquet files, one row per earthquake
+      per silver file. The same earthquake_id can appear in more than one
+      file; dedup happens in int_earthquakes_latest.
+    columns:
+      - name: earthquake_id
+        description: "uniquely identify the earthquakes"
+        data_tests:
+          - not_null
+
+      - name: event_time
+        description: "when did the earthquake happened"
+        data_tests:
+          - not_null
+
+      - name: updated_at
+        description : 'Last update for the earthqauke'
+        data_tests:
+          - not_null
+
+      - name: magnitude
+        description: 'the magnitude'
+        data_tests:
+          - not_null
+
+      - name: longitude
+        description: "Longitude of the epicenter in degrees (-180 to 180)."
+        data_tests:
+          - not_null
+
+      - name: latitude
+        description: "Latitude of the epicenter in degrees (-90 to 90)."
+        data_tests:
+          - not_null
+
+      - name: depth_km
+        description: "Depth of the hypocenter in km below the surface. Can be null."
+
+      - name: significance
+        description: >
+          USGS significance score (0-1000+), combining magnitude, felt reports
+          and estimated impact. 600 or more counts as significant.
+
+      - name: tsunami
+        description: >
+          True when USGS flagged the event for tsunami information. A flag does
+          NOT mean a tsunami happened.
+        data_tests:
+          - not_null
+
+      - name: status
+        description: "Review status: automatic (computed by algorithm) or reviewed (checked by a seismologist)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['automatic', 'reviewed', 'deleted']
+
+      - name: place
+        description: "Text description of the location, e.g. '10 km SW of Tokyo, Japan'."
+
+      - name: mag_type
+        description: >
+          How the magnitude was measured (ml, md, mb, mww, ...). Different types
+          are not directly comparable.
+
+      - name: ingested_at
+        description: "UTC time the pipeline wrote the silver file. Used by the incremental fact model."
+        data_tests:
+          - not_null
+
+      - name: source_file
+        description: "Name of the bronze file the row came from."
+        data_tests:
+          - not_null
