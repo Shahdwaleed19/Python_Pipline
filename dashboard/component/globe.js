@@ -364,7 +364,10 @@ function createApp(host) {
     fit();
     refreshLayers();
     $("sg-attrib").textContent = BASEMAPS[S.basemap].attrib;
+    // fade the overlay out, then remove it: inside some frames (Streamlit
+    // Cloud's) the CSS transition never runs and the overlay would stay on top
     setTimeout(() => { $("sg-loading").style.opacity = 0; }, 600);
+    setTimeout(() => { $("sg-loading").style.display = "none"; }, 1100);
   }
 
   // dots stay the same size on screen: their radius (in degrees) follows the camera
