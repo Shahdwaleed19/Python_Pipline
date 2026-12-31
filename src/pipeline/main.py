@@ -10,8 +10,8 @@ if __name__ == "__main__":
 
     client = USGSClient()
 
-    start = "2026-12-01"
-    end = "2026-12-02"
+    start = "2026-12-07"
+    end = "2026-12-09"
     output_dir = Path("data") / "bronze"
 
     data = client.fetch_data(start, end)
